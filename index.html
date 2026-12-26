@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Documizer iOS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; manifest-src 'self'; connect-src 'self' blob: https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Documizer iOS">
+<meta name="theme-color" content="#0b5c73">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<main id="start" hidden>
+  <img src="icon-192.png" alt="" width="84" height="84">
+  <h1 id="s-titel">Documizer iOS</h1>
+  <div id="s-inhalt"></div>
+  <p id="s-fehler" class="fehler" role="alert"></p>
+</main>
+
+<div id="suche" hidden>
+  <header>
+    <div class="oben"><img src="icon-192.png" alt="Documizer iOS" width="50" height="50"><div class="feld">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <input id="frage" type="search" enterkeyhint="search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="HUK Rechnung 2025" aria-label="Suchbegriffe">
+    </div></div>
+    <div class="zeile">
+      <div class="reiter" role="tablist">
+        <button id="r-dokumente" role="tab">Dokumente</button>
+        <button id="r-bilder" role="tab">Bilder</button>
+      </div>
+      <button id="b-filter" class="rund">Filter</button>
+      <button id="b-mehr" class="rund" aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/></svg></button>
+    </div>
+  </header>
+  <p id="lage" aria-live="polite"></p>
+  <ol id="treffer"></ol>
+  <div id="ende"></div>
+  <footer><button id="b-neu">Aktualisieren</button><span id="stand"></span></footer>
+</div>
+
+<dialog id="d-filter">
+  <form method="dialog">
+    <h2>Filter</h2>
+    <label>Person <select id="f-person"></select></label>
+    <label>Absender <input id="f-absender" list="l-absender" autocomplete="off" placeholder="Alle"><datalist id="l-absender"></datalist></label>
+    <label>Ordner <select id="f-ordner"></select></label>
+    <div class="paar">
+      <label>Von <input id="f-von" autocomplete="off" placeholder="2025"></label>
+      <label>Bis <input id="f-bis" autocomplete="off" placeholder="3.2025"></label>
+    </div>
+    <p class="klein" id="f-hinweis">Möglich sind 2025, 3.2025 oder 1.3.2025.</p>
+    <label>Sortierung <select id="f-sortierung"><option value="">Beste Treffer zuerst</option><option value="neu">Neueste zuerst</option><option value="alt">Älteste zuerst</option><option value="name">Name</option></select></label>
+    <div class="paar"><button type="button" id="f-leeren">Zurücksetzen</button><button class="haupt">Fertig</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-mehr">
+  <form method="dialog">
+    <div class="marke"><img src="icon-192.png" alt="" width="52" height="52"><div><h2>Documizer iOS</h2><span>Einstellungen</span></div></div>
+    <label>Ähnliche Schreibweisen <select id="e-stufe"><option value="0">Aus: nur genau so</option><option value="1">Leicht: ein Buchstabe</option><option value="2">Mittel: auch Meier und Mayer</option><option value="3">Stark: bis zu drei Buchstaben</option></select></label>
+    <label class="schalter"><input type="checkbox" id="e-sperre"> Passwort bei jedem Öffnen verlangen</label>
+    <details><summary>So suchst du</summary>
+      <p><b>huk rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>-mahnung</b>: ohne dieses Wort<br><b>versicherung</b> findet auch Haftpflichtversicherung</p></details>
+    <button type="button" id="e-puffer">Geöffnete Dokumente vom Gerät entfernen</button>
+    <button type="button" id="e-abmelden" class="gefahr">Abmelden und alles hier löschen</button>
+    <button class="haupt">Fertig</button>
+    <p class="klein" style="margin-top:14px">© 2026 Marc Hohmann, Karlsruhe<br>Erstellt mit Claude von Anthropic</p>
+  </form>
+</dialog>
+
+<section id="ansicht" hidden aria-label="Dokument">
+  <div class="kopf"><button id="a-zurueck" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4-8 8 8 8"/></svg></button><div id="a-name"></div><button id="a-teilen" aria-label="Teilen oder sichern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M6 11H5v10h14V11h-1"/></svg></button></div>
+  <div id="a-inhalt" tabindex="0"></div>
+  <div class="fuss" id="a-fuss"><button id="a-text">Text</button><span id="a-seite"></span><button id="a-kleiner" aria-label="Kleiner">−</button><button id="a-groesser" aria-label="Größer">+</button></div>
+</section>
+<script type="module" src="app.js"></script>
+</body>
+</html>

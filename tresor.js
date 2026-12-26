@@ -1,0 +1,34 @@
+// Entschlüsseln. Aufbau wie in Documizer, iphone_ablage.py: "DZ1" + 12 Byte Nonce + AES-256-GCM, Dateiname als Zusatzdaten.
+const text = new TextEncoder();
+const ausB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+export class FalschesPasswort extends Error {}
+
+async function oeffnen(schluessel, name, daten) {
+  const b = new Uint8Array(daten);
+  if (b[0] !== 68 || b[1] !== 90 || b[2] !== 49) throw new Error('Unbekanntes Dateiformat: ' + name);
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(3, 15), additionalData: text.encode(name) }, schluessel, b.subarray(15));
+}
+
+/** Passwort prüfen und den Schlüssel für die Inhalte liefern. Er lässt sich nicht mehr auslesen, nur noch benutzen. */
+export async function aufschliessen(tresor, passwort) {
+  const pw = await crypto.subtle.importKey('raw', text.encode(passwort.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+  const kek = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: ausB64(tresor.salz), iterations: tresor.runden }, pw,
+    { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  let haupt;
+  try {
+    haupt = await oeffnen(kek, 'tresor', ausB64(tresor.schluessel));
+  } catch {
+    throw new FalschesPasswort('Das Passwort stimmt nicht.');
+  }
+  const hmac = await crypto.subtle.importKey('raw', haupt, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return crypto.subtle.importKey('raw', await crypto.subtle.sign('HMAC', hmac, text.encode('inhalt')), 'AES-GCM', false, ['decrypt']);
+}
+
+export const datei = (schluessel, name, daten) => oeffnen(schluessel, name, daten);
+
+/** Teil des Suchindex: entschlüsseln, entpacken, einlesen. */
+export async function teil(schluessel, name, daten) {
+  const roh = await oeffnen(schluessel, name, daten);
+  return new Response(new Blob([roh]).stream().pipeThrough(new DecompressionStream('deflate'))).json();
+}
