@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="stil.css">
 </head>
 <body>
+<div id="rand" aria-hidden="true"></div>
 <main id="start" hidden>
   <img src="icon-192.png" alt="" width="84" height="84">
   <h1 id="s-titel">Documizer iOS</h1>
@@ -27,20 +28,24 @@
     <div class="oben"><img src="icon-192.png" alt="Documizer iOS" width="50" height="50"><div class="feld">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
       <input id="frage" type="search" enterkeyhint="search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="HUK Rechnung 2025" aria-label="Suchbegriffe">
+      <button id="b-leeren" aria-label="Suche löschen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div></div>
     <div class="zeile">
       <div class="reiter" role="tablist">
         <button id="r-dokumente" role="tab">Dokumente</button>
         <button id="r-bilder" role="tab">Bilder</button>
       </div>
-      <button id="b-filter" class="rund">Filter</button>
+      <div class="werkzeug">
+      <button id="b-neu" class="rund" aria-label="Aktualisieren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4.5v4.9h-4.9"/></svg></button>
+      <button id="b-filter" class="rund" aria-label="Filter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.4V18l-3.6 2v-7.6z"/></svg><span id="f-zahl"></span></button>
       <button id="b-mehr" class="rund" aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/></svg></button>
+      </div>
     </div>
   </header>
+  <p id="stand"></p>
   <p id="lage" aria-live="polite"></p>
   <ol id="treffer"></ol>
   <div id="ende"></div>
-  <footer><button id="b-neu">Aktualisieren</button><span id="stand"></span></footer>
 </div>
 
 <dialog id="d-filter">
@@ -63,6 +68,7 @@
   <form method="dialog">
     <div class="marke"><img src="icon-192.png" alt="" width="52" height="52"><div><h2>Documizer iOS</h2><span>Einstellungen</span></div></div>
     <label>Ähnliche Schreibweisen <select id="e-stufe"><option value="0">Aus: nur genau so</option><option value="1">Leicht: ein Buchstabe</option><option value="2">Mittel: auch Meier und Mayer</option><option value="3">Stark: bis zu drei Buchstaben</option></select></label>
+    <label>Darstellung <select id="e-farbe"><option value="">Wie im System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label>
     <label class="schalter"><input type="checkbox" id="e-sperre"> Passwort bei jedem Öffnen verlangen</label>
     <details><summary>So suchst du</summary>
       <p><b>huk rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>-mahnung</b>: ohne dieses Wort<br><b>versicherung</b> findet auch Haftpflichtversicherung</p></details>

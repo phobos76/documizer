@@ -1,5 +1,5 @@
 // Hält das Programm selbst offline bereit. Dokumente und Suchindex laufen nicht hierüber.
-const FASSUNG = 'documizer-5';
+const FASSUNG = 'documizer-7';
 const PROGRAMM = ['./', 'stil.css', 'app.js', 'arbeiter.js', 'suche.js', 'tresor.js', 'dropbox.js', 'speicher.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'pdf/pdf.js', 'pdf/pdf.worker.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(FASSUNG).then(c => c.addAll(PROGRAMM.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('documizer-') && n !== FASSUNG).map(n => caches.delete(n)))).then(() => self.clients.claim())));

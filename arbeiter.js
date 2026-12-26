@@ -14,7 +14,7 @@ const befehle = {
     }
     meta = gelesen.get('meta')?.inhalt || {};
     index = new Index([...gelesen].filter(([n]) => n !== 'meta').flatMap(([, g]) => g.inhalt));
-    return { ...index.uebersicht(), namen: meta.personen || {} };
+    return { ...index.uebersicht(), namen: meta.personen || {}, offen: meta.offen || 0 };
   },
   suchen: ({ anfrage, filter }) => index.suchen(anfrage, filter),
   text: ({ id }) => index.nach.get(id)?.text || '',

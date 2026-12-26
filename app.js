@@ -6,7 +6,7 @@ import { datumLesen } from './suche.js';
 const $ = id => document.getElementById(id);
 const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; };
 const zahl = n => n.toLocaleString('de-DE');
-const VORGABE = { stufe: 1, sperre: false, bereich: 'dokumente' };
+const VORGABE = { stufe: 1, farbe: '', sperre: false, bereich: 'dokumente' };
 
 let box = null, schluessel = null, tresor = null, einst = { ...VORGABE }, namen = {}, ergebnis = null, gleicht = false, versteckt = 0, geladen = false;
 
@@ -135,6 +135,7 @@ async function tresorHolen() {
 async function indexLaden() {
   const u = await frage('laden', { schluessel, teile: await L.alle('teile') });
   namen = u.namen;
+  ausstehend = u.offen;
   geladen = u.anzahl > 0;
   const wahl = (id, werte, text = x => x) => {
     const alt = $(id).value;
@@ -164,6 +165,7 @@ async function abgleichen() {
   if (gleicht || !schluessel) return;
   gleicht = true;
   $('b-neu').disabled = true;
+  $('b-neu').classList.add('dreht');
   try {
     stand('Sucht nach Neuem …');
     const neu = await tresorHolen();
@@ -205,13 +207,15 @@ async function abgleichen() {
   } finally {
     gleicht = false;
     $('b-neu').disabled = false;
+    $('b-neu').classList.remove('dreht');
   }
 }
 
+let ausstehend = 0;                           // so viele Dokumente muss Documizer noch ablegen
 const stand = t => { $('stand').textContent = t; };
 async function standZeigen(davor = '') {
   const s = await L.lesen('werte', 'stand');
-  stand(davor + (s ? 'Stand: ' + new Date(s).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''));
+  stand(davor + (s ? 'Stand: ' + new Date(s).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '') + (ausstehend ? `. Documizer legt noch ${zahl(ausstehend)} Dateien ab, sie lassen sich erst danach öffnen.` : ''));
 }
 
 // ---------------------------------------------------------------- Suchen
@@ -226,7 +230,8 @@ async function suchen() {
   $('f-hinweis').classList.toggle('fehler', von === null || bis === null);
   const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: $('f-ordner').value, von: von || '', bis: bis || '' };
   const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, $('f-sortierung').value].filter(Boolean).length;
-  $('b-filter').textContent = aktiv ? `Filter ${aktiv}` : 'Filter';
+  $('f-zahl').textContent = aktiv || '';
+  $('b-filter').setAttribute('aria-label', aktiv ? `Filter, ${aktiv} aktiv` : 'Filter');
   $('b-filter').classList.toggle('an', !!aktiv);
   const text = $('frage').value, e = await frage('suchen', { anfrage: text, filter });
   if (nr !== suchnr) return;
@@ -266,6 +271,19 @@ function datumText(d) {
   return (t !== '00' && m !== '00' ? t + '.' : '') + (m !== '00' ? m + '.' : '') + j;
 }
 
+/** Blatt mit Eselsohr in der Farbe des Dateityps, darauf die Endung. */
+const TYPEN = [['#c62828', 'pdf'], ['#1f5fbf', 'doc docx rtf'], ['#1b7a43', 'xls xlsx csv'], ['#c2540a', 'ppt pptx'], ['#7a3fb0', 'jpg jpeg png gif bmp tif tiff webp'], ['#0e7490', 'html htm eml']].map(([f, e]) => [f, e.split(' ')]);
+function typbild(name) {
+  const e = name.includes('.') ? name.split('.').pop().toLowerCase() : '', s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 36 44');
+  s.setAttribute('class', 'typ');
+  s.setAttribute('aria-hidden', 'true');
+  s.style.setProperty('--typ', TYPEN.find(([, l]) => l.includes(e))?.[0] || '#5b6b73');
+  s.innerHTML = '<path fill="currentColor" d="M5 0h18l13 13v26a5 5 0 0 1-5 5H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5z"/><path fill="#fff" opacity=".45" d="M23 0l13 13H27a4 4 0 0 1-4-4z"/><text x="18" y="33"></text>';
+  s.lastChild.textContent = e.slice(0, 4).toUpperCase();
+  return s;
+}
+
 let gezeigt = 0;
 const nachladen = new IntersectionObserver(e => e.some(x => x.isIntersecting) && ergebnis && stapel(), { rootMargin: '800px' });
 const bildSicht = new IntersectionObserver(e => { for (const x of e) if (x.isIntersecting) { bildSicht.unobserve(x.target); vorschau(x.target); } }, { rootMargin: '400px' });
@@ -293,6 +311,7 @@ function stapel() {
   $('treffer').append(...liste.map(d => {
     const b = el('button', { onclick: () => oeffnen(d) });
     if (bilder) { const r = el('div', { className: 'bild', textContent: d.vorschau ? '' : 'Keine Vorschau' }); r.d = d; if (d.vorschau) bildSicht.observe(r); b.append(r); }
+    else b.append(typbild(d.name));
     b.append(el('b', { textContent: d.name }), el('small', { textContent: (bilder ? [datumText(d)] : [datumText(d), namen[d.person] || d.person, d.absender, d.ordner.replaceAll('/', ' › ')]).filter(Boolean).join(' · ') }));
     const p = d.stelle || d.beschreibung || d.fehler;
     if (p) b.append(el('p', {}, markiert(p, d.marken)));
@@ -325,7 +344,7 @@ const ARTEN = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', p
 let blatt = null;                        // das offene Dokument
 
 async function oeffnen(d) {
-  const b = blatt = { d, zoom: 1, textAn: false, aufraeumen: [] }, inhalt = $('a-inhalt');
+  const b = blatt = { d, zoom: 1, textzoom: 1, grenzen: [.25, 10], textAn: false, aufraeumen: [] }, inhalt = $('a-inhalt');
   $('a-name').textContent = d.name;
   $('a-seite').textContent = '';
   $('a-teilen').disabled = true;
@@ -347,6 +366,7 @@ async function oeffnen(d) {
     else if (typ.startsWith('image/')) {
       const url = URL.createObjectURL(b.datei), img = el('img', { src: url, alt: d.beschreibung || d.name });
       b.aufraeumen.push(() => URL.revokeObjectURL(url));
+      b.grenzen = [.2, 15];
       b.zoomen = () => { img.style.width = b.zoom * 100 + '%'; };
       img.onerror = () => { inhalt.replaceChildren(el('div', { className: 'warten', textContent: 'Dieses Bildformat lässt sich hier nicht zeigen. Über „Teilen“ öffnest du es in einer anderen App.' })); };
       b.zoomen();
@@ -354,7 +374,7 @@ async function oeffnen(d) {
     } else await textZeigen(true);
   } catch (e) {
     if (blatt !== b) return;
-    warten.textContent = e instanceof D.Fehlt ? 'Das Dokument liegt nicht mehr in der Dropbox oder wird noch übertragen. Tippe in der Suche auf „Aktualisieren“.' : e instanceof D.Offline ? 'Ohne Internet lassen sich nur Dokumente öffnen, die du schon einmal geöffnet hast.' : e.message;
+    warten.textContent = e instanceof D.Fehlt ? 'Dieses Dokument wird noch vom PC übertragen oder liegt nicht mehr in der Dropbox. Versuche es später noch einmal.' : e instanceof D.Offline ? 'Ohne Internet lassen sich nur Dokumente öffnen, die du schon einmal geöffnet hast.' : e.message;
     inhalt.replaceChildren(warten);
   }
 }
@@ -374,35 +394,55 @@ async function pdfZeigen(b, daten) {
   const inhalt = $('a-inhalt'), erste = (await doc.getPage(1)).getViewport({ scale: 1 });
   const seiten = Array.from({ length: doc.numPages }, (_, i) => { const s = el('div', { className: 'seite' }); s.nr = i + 1; s.mass = erste; return s; });
   const breite = s => { const w = Math.min(inhalt.clientWidth, 900) * b.zoom; s.style.width = w + 'px'; s.style.height = w * s.mass.height / s.mass.width + 'px'; };
+  const dichte = Math.min(devicePixelRatio || 1, 3), pixel = s => Math.min(2400, s.clientWidth * dichte);
   const malen = async s => {
-    if (s.dran === b.zoom) return;
-    s.dran = b.zoom;
+    if (s.dran === pixel(s)) return;
+    s.dran = pixel(s);
     const seite = await doc.getPage(s.nr);
     s.mass = seite.getViewport({ scale: 1 });
     breite(s);
     // Safari begrenzt den Speicher für Zeichenflächen, deshalb höchstens 2400 Punkte breit
-    const px = Math.min(2400, s.clientWidth * Math.min(devicePixelRatio || 1, 3)), sicht = seite.getViewport({ scale: px / s.mass.width });
+    const px = pixel(s), sicht = seite.getViewport({ scale: px / s.mass.width });
     const c = el('canvas', { width: Math.round(sicht.width), height: Math.round(sicht.height) });
     const lauf = seite.render({ canvasContext: c.getContext('2d'), viewport: sicht });
     s.lauf = lauf;
     try { await lauf.promise; } catch { return; }
     if (s.lauf !== lauf) return;
     s.replaceChildren(c, ...await fundstellen(pdf, seite, b.d.marken));
+    schaerfen();
   };
-  const leeren = s => { s.lauf?.cancel(); s.lauf = s.dran = null; const c = s.querySelector('canvas'); if (c) c.width = c.height = 0; s.replaceChildren(); };
+  // Stark vergrößert reicht das nicht: den sichtbaren Ausschnitt dann eigens in voller Schärfe darüberlegen
+  let uhr;
+  const schaerfen = () => { clearTimeout(uhr); uhr = setTimeout(() => seiten.forEach(s => lupe(s).catch(() => {})), 180); };
+  const lupe = async s => {
+    const r = s.getBoundingClientRect(), k = inhalt.getBoundingClientRect();
+    const x = Math.max(0, k.left - r.left), y = Math.max(0, k.top - r.top), w = Math.min(r.width, k.right - r.left) - x, h = Math.min(r.height, k.bottom - r.top) - y;
+    if (!s.dran || r.width * dichte <= 2500 || w <= 0 || h <= 0) { s.lupe?.cancel(); s.lupe = null; s.querySelector('.lupe')?.remove(); return; }
+    const seite = await doc.getPage(s.nr), sicht = seite.getViewport({ scale: r.width * dichte / s.mass.width });
+    const c = el('canvas', { className: 'lupe', width: Math.round(w * dichte), height: Math.round(h * dichte) });
+    Object.assign(c.style, { left: x / r.width * 100 + '%', top: y / r.height * 100 + '%', width: w / r.width * 100 + '%', height: h / r.height * 100 + '%' });
+    s.lupe?.cancel();
+    const lauf = s.lupe = seite.render({ canvasContext: c.getContext('2d'), viewport: sicht, transform: [1, 0, 0, 1, -x * dichte, -y * dichte] });
+    try { await lauf.promise; } catch { return; }
+    if (s.lupe !== lauf || !s.dran) return;
+    const alt = s.querySelector('.lupe');
+    if (alt) { alt.replaceWith(c); alt.width = alt.height = 0; } else s.querySelector('canvas')?.after(c);
+  };
+  const leeren = s => { s.lauf?.cancel(); s.lupe?.cancel(); s.lauf = s.lupe = s.dran = null; for (const c of s.querySelectorAll('canvas')) c.width = c.height = 0; s.replaceChildren(); };
   const sicht = new IntersectionObserver(e => { for (const x of e) x.isIntersecting ? malen(x.target).catch(() => {}) : leeren(x.target); }, { root: inhalt, rootMargin: '900px' });
   const zaehlen = () => {
     const mitte = inhalt.scrollTop + inhalt.clientHeight / 3, s = seiten.findLast(x => x.offsetTop - inhalt.offsetTop <= mitte) || seiten[0];
     if (!b.textAn) $('a-seite').textContent = `Seite ${s.nr} von ${seiten.length}`;
   };
-  inhalt.addEventListener('scroll', zaehlen, { passive: true });
-  b.aufraeumen.push(() => { inhalt.removeEventListener('scroll', zaehlen); sicht.disconnect(); seiten.forEach(leeren); });
+  const gescrollt = () => { zaehlen(); schaerfen(); };
+  inhalt.addEventListener('scroll', gescrollt, { passive: true });
+  b.aufraeumen.push(() => { clearTimeout(uhr); inhalt.removeEventListener('scroll', gescrollt); sicht.disconnect(); seiten.forEach(leeren); });
   b.zeigen = () => { seiten.forEach(breite); inhalt.replaceChildren(...seiten); seiten.forEach(s => sicht.observe(s)); };
-  b.zoomen = () => {
-    const anteil = inhalt.scrollTop / Math.max(1, inhalt.scrollHeight);
+  b.zoomen = fertig => {
     seiten.forEach(breite);
-    inhalt.scrollTop = anteil * inhalt.scrollHeight;
+    if (!fertig) return;                 // während der Geste nur die Größe ändern
     for (const s of seiten) if (s.dran) malen(s).catch(() => {});
+    schaerfen();
   };
   b.zeigen();
   seiten[Math.min(b.d.seite, seiten.length - 1)].scrollIntoView();
@@ -451,7 +491,9 @@ async function textZeigen(nurText) {
   b.textAn = true;
   $('a-seite').textContent = nurText ? 'Nur Text, Original über „Teilen“' : 'Erkannter Text';
   const pre = el('pre', {}, text.trim() ? markiert(text.replaceAll('\f', '\n\n'), b.d.marken) : 'Zu dieser Datei gibt es keinen Text. Über „Teilen“ öffnest du sie in einer anderen App.');
-  if (nurText) { $('a-text').hidden = true; b.zoomen = () => { pre.style.fontSize = 16 * Math.sqrt(b.zoom) + 'px'; }; }
+  if (nurText) $('a-text').hidden = true;
+  b.textgroesse = () => { pre.style.fontSize = 16 * b.textzoom + 'px'; };
+  b.textgroesse();
   $('a-inhalt').replaceChildren(pre);
   pre.querySelector('mark')?.scrollIntoView({ block: 'center' });
 }
@@ -475,9 +517,40 @@ $('a-text').onclick = async () => {
   const d = b.d;
   if (b.zeigen) { b.zeigen(); $('a-inhalt').scrollTop = 0; $('a-inhalt').dispatchEvent(new Event('scroll')); } else { schliessen(); history.replaceState(null, ''); oeffnen(d); }
 };
-const zoomen = f => { if (!blatt?.zoomen) return; blatt.zoom = Math.min(4, Math.max(1, blatt.zoom * f)); blatt.zoomen(); };
+/** Größe ändern, der Punkt (x, y) des Bildschirms bleibt dabei an seinem Platz. */
+function zoomen(f, x, y, fertig = true) {
+  const b = blatt, i = $('a-inhalt'), r = i.getBoundingClientRect();
+  if (!b) return;
+  if (b.textAn) { b.textzoom = Math.min(5, Math.max(.6, b.textzoom * f)); return b.textgroesse(); }
+  if (!b.zoomen) return;
+  x ??= r.left + r.width / 2;
+  y ??= r.top + r.height / 2;
+  const teile = [...i.children], t = teile.find(e => e.getBoundingClientRect().bottom >= y) || teile.at(-1), a = t.getBoundingClientRect();
+  const [u, v] = [(x - a.left) / a.width, (y - a.top) / a.height];
+  b.zoom = Math.min(b.grenzen[1], Math.max(b.grenzen[0], b.zoom * f));
+  b.zoomen(fertig);
+  const n = t.getBoundingClientRect();
+  i.scrollLeft += n.left + u * n.width - x;
+  i.scrollTop += n.top + v * n.height - y;
+}
 $('a-groesser').onclick = () => zoomen(1.5);
 $('a-kleiner').onclick = () => zoomen(1 / 1.5);
+
+// Zwei Finger: Größe ändern und verschieben. Den Zoom der ganzen Seite dabei unterdrücken
+let griff = null;
+const finger = e => { const [a, b] = e.touches; return { weite: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; };
+$('a-inhalt').addEventListener('touchstart', e => { if (e.touches.length === 2) { e.preventDefault(); griff = finger(e); } }, { passive: false });
+$('a-inhalt').addEventListener('touchmove', e => {
+  if (!griff || e.touches.length !== 2) return;
+  e.preventDefault();
+  const n = finger(e);
+  $('a-inhalt').scrollLeft -= n.x - griff.x;
+  $('a-inhalt').scrollTop -= n.y - griff.y;
+  zoomen(n.weite / griff.weite, n.x, n.y, false);
+  griff = n;
+}, { passive: false });
+for (const art of ['touchend', 'touchcancel']) $('a-inhalt').addEventListener(art, e => { if (griff && e.touches.length < 2) { griff = null; zoomen(1); } });
+for (const art of ['gesturestart', 'gesturechange']) $('ansicht').addEventListener(art, e => e.preventDefault());
 $('a-teilen').onclick = async () => {
   const f = blatt?.datei;
   if (!f) return;
@@ -494,11 +567,24 @@ $('a-teilen').onclick = async () => {
 // ---------------------------------------------------------------- Bedienung
 
 const sichern = () => L.schreiben('werte', 'einstellungen', einst);
-$('frage').oninput = () => spaeter();
+const dunkel = matchMedia('(prefers-color-scheme: dark)');
+function faerben() {
+  document.documentElement.style.colorScheme = einst.farbe;       // leer: wie im System
+  document.querySelector('meta[name=theme-color]').content = (einst.farbe ? einst.farbe === 'dark' : dunkel.matches) ? '#0a3947' : '#0b5c73';
+}
+dunkel.addEventListener('change', faerben);
+$('e-farbe').onchange = () => {
+  einst.farbe = $('e-farbe').value;
+  try { localStorage.farbe = einst.farbe; } catch { /* dann erst nach dem Laden */ }
+  faerben();
+  sichern();
+};
+$('frage').oninput = () => { $('b-leeren').hidden = !$('frage').value; spaeter(); };
+$('b-leeren').onclick = () => { $('frage').value = ''; $('b-leeren').hidden = true; $('frage').focus(); spaeter(0); };
 $('frage').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 for (const b of ['dokumente', 'bilder']) $('r-' + b).onclick = () => { einst.bereich = b; sichern(); if (ergebnis) { zeigen(); scrollTo(0, 0); } };
 $('b-filter').onclick = () => $('d-filter').showModal();
-$('b-mehr').onclick = () => { $('e-stufe').value = einst.stufe; $('e-sperre').checked = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; $('d-mehr').showModal(); };
+$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-sperre').checked = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; $('d-mehr').showModal(); };
 for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d) d.close(); };
 for (const id of ['f-person', 'f-ordner', 'f-sortierung']) $(id).onchange = () => spaeter(0);
 for (const id of ['f-absender', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
@@ -527,10 +613,17 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 async function los() {
+  try { einst.farbe = localStorage.farbe || ''; } catch { /* gesperrt */ }
+  faerben();                             // vor dem ersten Bild, sonst blitzt es hell auf
   await L.oeffnen();
   einst = { ...VORGABE, ...(await L.lesen('werte', 'einstellungen')) };
+  faerben();
   navigator.storage?.persist?.().catch(() => {});
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Eine neue Fassung der App gleich zeigen, außer beim Lesen oder Tippen
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!blatt && !document.activeElement?.matches('input')) location.reload(); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
   const zugang = await L.lesen('werte', 'dropbox');
   tresor = (await L.lesen('werte', 'tresor')) || null;
   if (zugang) { box = new D.Dropbox(zugang.appKey, zugang.dauertoken); return weiter(); }
