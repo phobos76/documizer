@@ -46,6 +46,7 @@
   <p id="lage" aria-live="polite"></p>
   <ol id="treffer"></ol>
   <div id="ende"></div>
+  <button id="b-dazu" aria-label="Dokument hinzufügen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="n-zahl"></span></button>
 </div>
 
 <dialog id="d-filter">
@@ -77,10 +78,34 @@
     <label>Beim Öffnen entsperren <select id="e-sperre"><option value="">Nicht nötig</option><option value="gesicht">Mit Face ID oder Touch ID</option><option value="passwort">Mit Passwort</option></select></label>
     <details><summary>So suchst du</summary>
       <p><b>strom rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>"gehalt"</b>: nur dieses ganze Wort<br><b>-mahnung</b>: ohne dieses Wort<br><b>gehalt</b> findet auch Gehaltsabrechnung, ein Sternchen ist nicht nötig. „Nur ganze Wörter“ im Filter stellt das ab<br><b>gehaltsabrechnung</b> findet über Schlagwörter auch eine Entgeltabrechnung</p></details>
+    <div class="titel">Speicherplatz</div>
+    <dl id="e-platz"><dt>Auf diesem Gerät</dt><dd id="p-hier"></dd><dt>In der Dropbox</dt><dd id="p-dort"></dd></dl>
     <button type="button" id="e-puffer">Geöffnete Dokumente vom Gerät entfernen</button>
     <button type="button" id="e-abmelden" class="gefahr">Abmelden und alles hier löschen</button>
     <button class="haupt">Fertig</button>
     <p class="klein" style="margin-top:14px">© 2026 Marc Hohmann, Karlsruhe<br>Erstellt mit Claude von Anthropic</p>
+  </form>
+</dialog>
+
+<dialog id="d-dazu">
+  <form method="dialog">
+    <h2 tabindex="-1">Dokument hinzufügen</h2>
+    <div id="n-recht" hidden>
+      <p><b>Dafür fehlt noch eine Erlaubnis.</b> Bisher darf Documizer iOS in deiner Dropbox nur lesen. So änderst du das einmalig:</p>
+      <ol><li>Öffne <b>dropbox.com/developers/apps</b>, am besten am PC, und wähle deine App.</li><li>Setze unter „Permissions“ den Haken bei <b>files.content.write</b> und klicke auf „Submit“.</li><li>Melde dich hier neu an. Passwort und Dokumente bleiben.</li></ol>
+      <button type="button" class="haupt" id="n-anmelden">Neu bei Dropbox anmelden</button>
+    </div>
+    <div id="n-wahl">
+      <p class="klein">Documizer holt es am PC ab und zeigt es unter „Alles in einem“. Übertragen wird es verschlüsselt.</p>
+      <div class="paar"><label class="quelle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>Foto aufnehmen<input id="n-foto" type="file" accept="image/*" capture="environment"></label><label class="quelle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6"/></svg>Fotos oder PDF wählen<input id="n-datei" type="file" accept="image/*,application/pdf" multiple></label></div>
+      <ol id="n-seiten"></ol>
+      <label class="schalter" id="n-einzeln-zeile" hidden><input type="checkbox" id="n-einzeln"> Jedes Foto als eigenes Dokument</label>
+      <label id="n-name-zeile" hidden>Bezeichnung (freiwillig) <input id="n-name" autocomplete="off" maxlength="80" placeholder="Brief vom Finanzamt"></label>
+      <label id="n-pw-zeile" hidden>Passwort aus Documizer, nur dieses eine Mal <input id="n-passwort" type="password" autocomplete="current-password"></label>
+    </div>
+    <p class="fehler" id="n-fehler" role="alert"></p>
+    <div id="n-unterwegs" hidden><div class="titel">Unterwegs</div><ul id="n-liste"></ul></div>
+    <div class="paar"><button type="button" id="n-zu">Schließen</button><button class="haupt" id="n-los" disabled>Hinzufügen</button></div>
   </form>
 </dialog>
 

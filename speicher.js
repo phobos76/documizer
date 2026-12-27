@@ -3,8 +3,8 @@ let db;
 const warte = r => new Promise((gut, schlecht) => { r.onsuccess = () => gut(r.result); r.onerror = () => schlecht(r.error); });
 
 export async function oeffnen() {
-  const r = indexedDB.open('documizer', 1);
-  r.onupgradeneeded = () => { for (const n of ['werte', 'teile', 'dateien']) r.result.createObjectStore(n); };
+  const r = indexedDB.open('documizer', 2);
+  r.onupgradeneeded = () => { for (const n of ['werte', 'teile', 'dateien', 'ausgang']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
   db = await warte(r);
 }
 const lager = (n, art = 'readonly') => db.transaction(n, art).objectStore(n);

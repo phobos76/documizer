@@ -1,7 +1,8 @@
-// Zugriff auf den App-Ordner in der Dropbox, nur lesend. Anmeldung mit PKCE, deshalb steckt kein Geheimnis im Code.
+// Zugriff auf den App-Ordner in der Dropbox. Geschrieben wird nur in den Ordner „e“ (Eingang für den PC). Anmeldung mit PKCE, deshalb steckt kein Geheimnis im Code.
 export class NeuAnmelden extends Error {}
 export class Fehlt extends Error {}
 export class Offline extends Error {}
+export class FehltRecht extends Error {}
 
 const b64url = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -49,15 +50,17 @@ export class Dropbox {
     for (let versuch = 0; ; versuch++) {
       const r = await holen(url, { method: 'POST', headers: { Authorization: 'Bearer ' + await this.zugang(versuch === 1), ...kopf }, body });
       if (r.ok) return r;
+      const t = await r.text();
+      if (t.includes('missing_scope')) throw new FehltRecht(t.includes('files.content.write') ? 'Documizer iOS darf in deiner Dropbox noch nichts ablegen.'
+        : 'Der Dropbox-App fehlen Rechte. Setze unter „Permissions“ die Haken bei files.metadata.read und files.content.read, klicke auf Submit und melde dich hier neu an.');
       if (r.status === 401 && !versuch) continue;
       if (r.status === 401) throw new NeuAnmelden('Die Verbindung zu Dropbox ist abgelaufen.');
       if ((r.status === 429 || r.status >= 500) && versuch < 4) {
         await new Promise(f => setTimeout(f, (+r.headers.get('Retry-After') || 2 ** versuch) * 1000));
         continue;
       }
-      const t = await r.text();
+      if (r.status === 507 || t.includes('insufficient_space')) throw new Error('In deiner Dropbox ist kein Platz mehr frei.');
       if (r.status === 409 && t.includes('not_found')) throw new Fehlt('Nicht in der Dropbox gefunden.');
-      if (t.includes('missing_scope')) throw new Error('Der Dropbox-App fehlen Rechte. Setze unter „Permissions“ die Haken bei files.metadata.read und files.content.read, klicke auf Submit und melde dich hier neu an.');
       throw new Error(`Dropbox antwortet mit Fehler ${r.status}.`);
     }
   }
@@ -71,6 +74,19 @@ export class Dropbox {
       alle.push(...r.entries);
     }
     return alle.filter(e => e['.tag'] === 'file');
+  }
+
+  /** Mehrfaches Hochladen derselben Datei schadet nicht, falls die Antwort einmal verloren geht. */
+  async ablegen(pfad, daten) {
+    await this.anfrage('https://content.dropboxapi.com/2/files/upload', { 'Dropbox-API-Arg': JSON.stringify({ path: pfad, mode: 'overwrite', mute: true }), 'Content-Type': 'application/octet-stream' }, daten);
+  }
+
+  async entfernen(pfad) {
+    try {
+      await this.anfrage('https://api.dropboxapi.com/2/files/delete_v2', { 'Content-Type': 'application/json' }, JSON.stringify({ path: pfad }));
+    } catch (e) {
+      if (!(e instanceof Fehlt)) throw e;
+    }
   }
 
   async datei(pfad, fortschritt) {

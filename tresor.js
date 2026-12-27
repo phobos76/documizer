@@ -26,8 +26,14 @@ export async function schluesselBytes(tresor, passwort) {
 }
 
 /** Schlüssel zum Benutzen. Auslesen lässt er sich nicht mehr. */
-export const benutzbar = roh => crypto.subtle.importKey('raw', roh, 'AES-GCM', false, ['decrypt']);
+export const benutzbar = roh => crypto.subtle.importKey('raw', roh, 'AES-GCM', false, ['encrypt', 'decrypt']);
 export const aufschliessen = async (tresor, passwort) => benutzbar(await schluesselBytes(tresor, passwort));
+
+/** Gegenstück zum Öffnen, für Dokumente an den PC. */
+export async function verschliessen(schluessel, name, daten) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return new Blob([text.encode('DZ1'), iv, await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: text.encode(name) }, schluessel, daten)]).arrayBuffer();
+}
 
 export const datei = (schluessel, name, daten) => oeffnen(schluessel, name, daten);
 

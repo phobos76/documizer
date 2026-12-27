@@ -2,6 +2,7 @@ import * as T from './tresor.js';
 import * as D from './dropbox.js';
 import * as L from './speicher.js';
 import * as F from './gesicht.js';
+import * as E from './eingang.js';
 import { datumLesen } from './suche.js';
 
 const $ = id => document.getElementById(id);
@@ -53,7 +54,7 @@ function installieren() {
 }
 
 async function anmelden(meldung = '') {
-  const alt = (await L.lesen('werte', 'anmeldung')) || { appKey: '', geheim: D.zufall() };
+  const alt = (await L.lesen('werte', 'anmeldung')) || { appKey: (await L.lesen('werte', 'dropbox'))?.appKey || '', geheim: D.zufall() };
   const key = el('input', { id: 'appkey', value: alt.appKey, autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
   const link = el('a', { className: 'knopf', target: '_blank', rel: 'noopener', textContent: '1. Bei Dropbox anmelden' });
   const code = el('input', { id: 'code', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
@@ -73,7 +74,8 @@ async function anmelden(meldung = '') {
       const k = key.value.trim();
       if (!k || !code.value.trim()) throw new Error('Bitte App-Schlüssel und Code eingeben.');
       const t = await D.einloesen(k, alt.geheim, code.value.trim());
-      await L.schreiben('werte', 'dropbox', { appKey: k, dauertoken: t.refresh_token });
+      await L.schreiben('werte', 'dropbox', { appKey: k, dauertoken: t.refresh_token, rechte: t.scope || '' });
+      darfAblegen = !t.scope || t.scope.includes('files.content.write');
       await L.loeschen('werte', 'anmeldung');
       box = new D.Dropbox(k, t.refresh_token);
       await weiter();
@@ -82,7 +84,7 @@ async function anmelden(meldung = '') {
       los.disabled = false;
     }
   };
-  startseite('Mit Dropbox verbinden', absatz('Die App liest nur ihren eigenen Ordner und kann dort nichts ändern.'),
+  startseite('Mit Dropbox verbinden', absatz('Die App sieht nur ihren eigenen Ordner in deiner Dropbox, sonst nichts.'),
     el('label', {}, 'App-Schlüssel (App key)', key), link, el('p', { className: 'klein', textContent: 'Dropbox zeigt dir danach einen Code. Kopiere ihn, komm hierher zurück und füge ihn ein.' }),
     el('label', {}, 'Code von Dropbox', code), los);
   if (meldung) fehlerZeigen(meldung);
@@ -192,10 +194,12 @@ async function sucheOeffnen() {
     await L.leeren('teile');                 // unlesbarer Rest: gleich neu holen
     geladen = false;
   }
+  ausgangZeigen();
   abgleichen();
 }
 
 async function abgleichen() {
+  ausgangSenden();
   if (gleicht || !schluessel) return;
   gleicht = true;
   $('b-neu').disabled = true;
@@ -705,7 +709,7 @@ $('b-leeren').onclick = () => { $('frage').value = ''; $('b-leeren').hidden = tr
 $('frage').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 for (const b of ['dokumente', 'bilder']) $('r-' + b).onclick = () => { einst.bereich = b; sichern(); if (ergebnis) { zeigen(); scrollTo(0, 0); } };
 $('b-filter').onclick = () => fensterZeigen('d-filter');
-$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-symbol').value = einst.symbol; themenZeigen(); $('e-sperre').value = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; fensterZeigen('d-mehr'); };
+$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-symbol').value = einst.symbol; themenZeigen(); $('e-sperre').value = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; platzZeigen(); fensterZeigen('d-mehr'); };
 for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d) d.close(); };
 for (const id of ['f-person', 'f-ordner', 'f-sortierung', 'f-ganz']) $(id).onchange = () => spaeter(0);
 for (const id of ['f-absender', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
@@ -748,16 +752,175 @@ $('d-gesicht').querySelector('form').onsubmit = async e => {
     $('g-passwort').value = '';
   }
 };
-$('e-puffer').onclick = async () => { await L.leeren('dateien'); $('e-puffer').textContent = 'Entfernt'; setTimeout(() => { $('e-puffer').textContent = 'Geöffnete Dokumente vom Gerät entfernen'; }, 1500); };
+$('e-puffer').onclick = async () => { await L.leeren('dateien'); platzZeigen(); $('e-puffer').textContent = 'Entfernt'; setTimeout(() => { $('e-puffer').textContent = 'Geöffnete Dokumente vom Gerät entfernen'; }, 1500); };
 $('e-abmelden').onclick = async () => {
-  if (!$('e-abmelden').textContent.startsWith('Wirklich')) { $('e-abmelden').textContent = 'Wirklich abmelden? Noch einmal tippen'; return; }
-  await Promise.all(['werte', 'teile', 'dateien'].map(L.leeren));
+  if (!$('e-abmelden').textContent.startsWith('Wirklich')) {
+    const n = (await L.alle('ausgang')).filter(x => x.daten).length;
+    $('e-abmelden').textContent = `Wirklich abmelden?${n ? ` ${n} noch nicht übertragene Dokumente gehen verloren.` : ''} Noch einmal tippen`;
+    return;
+  }
+  await Promise.all(['werte', 'teile', 'dateien', 'ausgang'].map(L.leeren));
   location.reload();
 };
 
+// ---------------------------------------------------------------- Dokumente hinzufügen
+
+let darfAblegen = true, neue = [], sendet = false, wartend = 0;       // neue: { art: 'bild' | 'pdf', datei, dreh, url }
+const MAX_NEU = 60 * 1024 * 1024;
+
+const mb = n => n >= 1024 ** 3 ? (n / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' GB' : n >= 1024 ** 2 ? Math.round(n / 1024 ** 2) + ' MB' : Math.max(n ? 1 : 0, Math.round(n / 1024)) + ' KB';
+
+/** Knopf mit Zahl und Liste „Unterwegs“ */
+async function ausgangZeigen() {
+  const alle = (await L.alle('ausgang')).sort((a, b) => a.zeit - b.zeit);
+  wartend = alle.length;
+  $('n-zahl').textContent = wartend || '';
+  $('b-dazu').setAttribute('aria-label', 'Dokument hinzufügen' + (wartend ? `, ${wartend} unterwegs` : ''));
+  $('n-unterwegs').hidden = !wartend;
+  $('n-liste').replaceChildren(...alle.map(a => {
+    const lage = !a.daten ? 'Wartet auf den PC' : !darfAblegen ? 'Wartet auf die Erlaubnis' : a.fehler || (sendet ? 'Wird übertragen …' : 'Wartet auf Internet');
+    const weg = el('button', { type: 'button', ariaLabel: `${a.titel} zurückziehen`, textContent: '✕' });
+    weg.onclick = async () => {
+      weg.disabled = true;
+      try {
+        if (!a.daten) await box.entfernen(`/e/${a.name}.dok`);
+        await L.loeschen('ausgang', a.name);
+      } catch (e) { $('n-fehler').textContent = e.message; }
+      ausgangZeigen();
+    };
+    return el('li', {}, el('div', {}, a.titel, el('small', { textContent: `${lage} · ${mb(a.groesse)}` })), weg);
+  }));
+}
+
+/** Fertig verpackte Dokumente hochladen und nachsehen, was der PC schon abgeholt hat. */
+async function ausgangSenden() {
+  if (sendet || !box) return;
+  const alle = await L.alle('ausgang');
+  if (!alle.length) return;
+  sendet = true;
+  try {
+    for (const a of alle.filter(x => x.daten).sort((x, y) => x.zeit - y.zeit)) {
+      await ausgangZeigen();
+      const { name, ...rest } = a;
+      try {
+        await box.ablegen(`/e/${name}.dok`, a.daten);
+      } catch (e) {
+        if (e instanceof D.Offline || e instanceof D.FehltRecht || e instanceof D.NeuAnmelden) throw e;
+        await L.schreiben('ausgang', name, { ...rest, fehler: e.message });
+        continue;
+      }
+      darfAblegen = true;
+      if (await L.lesen('ausgang', name)) await L.schreiben('ausgang', name, { ...rest, daten: null, fehler: '' });
+      else await box.entfernen(`/e/${name}.dok`);       // inzwischen zurückgezogen
+    }
+    const da = new Set((await box.liste('/e').catch(e => { if (e instanceof D.Fehlt) return []; throw e; })).map(e => e.name.slice(0, -4)));
+    for (const a of await L.alle('ausgang')) if (!a.daten && !da.has(a.name)) await L.loeschen('ausgang', a.name);
+  } catch (e) {
+    if (e instanceof D.FehltRecht) { darfAblegen = false; if ($('d-dazu').open) dazuStand(); }
+  } finally {
+    sendet = false;
+    await ausgangZeigen();
+  }
+}
+setInterval(() => { if (wartend && !document.hidden) ausgangSenden(); }, 30000);
+addEventListener('online', () => ausgangSenden());
+
+function dazuStand() {
+  $('n-recht').hidden = darfAblegen;
+  $('n-wahl').hidden = $('n-los').hidden = !darfAblegen;
+  const bilder = neue.filter(x => x.art === 'bild').length, pw = !schluessel?.usages.includes('encrypt');
+  $('n-einzeln-zeile').hidden = bilder < 2;
+  $('n-name-zeile').hidden = !neue.length;
+  $('n-pw-zeile').hidden = !neue.length || !pw;
+  $('n-los').disabled = !neue.length;
+  $('n-seiten').replaceChildren(...neue.map((x, i) => {
+    const weg = el('button', { type: 'button', className: 'weg', ariaLabel: 'Entfernen', textContent: '✕', onclick: () => { if (x.url) URL.revokeObjectURL(x.url); neue.splice(i, 1); dazuStand(); } });
+    if (x.art === 'pdf') return el('li', {}, el('span', { textContent: x.datei.name }), weg);
+    const img = el('img', { src: x.url, alt: `Seite ${i + 1}` });
+    img.style.transform = `rotate(${x.dreh * 90}deg)`;
+    return el('li', {}, img, el('button', { type: 'button', className: 'dreh', ariaLabel: 'Drehen', textContent: '↻', onclick: () => { x.dreh = (x.dreh + 1) % 4; dazuStand(); } }), weg);
+  }));
+}
+
+function dazuNehmen(e) {
+  $('n-fehler').textContent = '';
+  for (const datei of e.target.files) {
+    const istPdf = datei.type === 'application/pdf' || /\.pdf$/i.test(datei.name);
+    if (!istPdf && !datei.type.startsWith('image/')) $('n-fehler').textContent = `„${datei.name}“ geht nicht. Möglich sind Fotos und PDFs.`;
+    else if (datei.size > MAX_NEU) $('n-fehler').textContent = `„${datei.name}“ ist größer als 60 MB.`;
+    else neue.push(istPdf ? { art: 'pdf', datei } : { art: 'bild', datei, dreh: 0, url: URL.createObjectURL(datei) });
+  }
+  e.target.value = '';                     // dieselbe Datei soll sich noch einmal wählen lassen
+  dazuStand();
+}
+$('n-foto').onchange = $('n-datei').onchange = dazuNehmen;
+
+$('b-dazu').onclick = () => { $('n-fehler').textContent = ''; dazuStand(); ausgangZeigen(); fensterZeigen('d-dazu'); ausgangSenden(); };
+$('n-zu').onclick = () => $('d-dazu').close();
+$('n-anmelden').onclick = () => { $('d-dazu').close(); anmelden(); };
+$('d-dazu').onclose = () => { for (const x of neue) if (x.url) URL.revokeObjectURL(x.url); neue = []; $('n-name').value = $('n-passwort').value = ''; $('n-einzeln').checked = false; };
+
+const dateiname = t => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+$('d-dazu').querySelector('form').onsubmit = async e => {
+  e.preventDefault();
+  if ($('n-los').disabled) return;
+  $('n-los').disabled = true;
+  $('n-los').textContent = 'Einen Moment …';
+  $('n-fehler').textContent = '';
+  try {
+    if (!schluessel.usages.includes('encrypt')) {       // Schlüssel aus einer Fassung, die nur lesen konnte
+      schluessel = await T.aufschliessen(tresor, $('n-passwort').value);
+      if (!einst.sperre) await L.schreiben('werte', 'schluessel', { schluessel, kennung: tresor.kennung });
+    }
+    const jetzt = new Date(), stempel = `${jetzt.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${jetzt.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replaceAll(':', '.')}`;
+    const eigen = dateiname($('n-name').value), bilder = neue.filter(x => x.art === 'bild'), stapel = $('n-einzeln').checked ? bilder.map(b => [b]) : bilder.length ? [bilder] : [];
+    const auftrag = [...stapel.map(s => ({ s, titel: eigen || `Foto ${stempel}` })), ...neue.filter(x => x.art === 'pdf').map(x => ({ x, titel: eigen || dateiname(x.datei.name.replace(/\.pdf$/i, '')) || `Dokument ${stempel}` }))];
+    const fertig = [];
+    for (const [i, a] of auftrag.entries()) {
+      let daten;
+      if (a.s) {
+        const seiten = [];
+        for (const b of a.s) seiten.push(await E.seiteAusBild(b.datei, b.dreh));
+        daten = await E.pdf(seiten);
+      } else daten = new Uint8Array(await a.x.datei.arrayBuffer());
+      const gleich = auftrag.filter(y => y.titel === a.titel), titel = a.titel + (gleich.length > 1 ? ` ${gleich.indexOf(a) + 1}` : ''), name = E.neueKennung();
+      const verpackt = await T.verschliessen(schluessel, 'e/' + name, E.paket({ name: titel + '.pdf', zeit: Math.floor(Date.now() / 1000) }, daten));
+      fertig.push([name, { titel, zeit: Date.now() + i, groesse: verpackt.byteLength, daten: verpackt, fehler: '' }]);
+    }
+    for (const [name, a] of fertig) await L.schreiben('ausgang', name, a);
+    $('d-dazu').close();
+    await ausgangZeigen();
+    ausgangSenden();
+  } catch (x) {
+    $('n-fehler').textContent = x.name === 'QuotaExceededError' ? 'Auf dem Gerät ist zu wenig Platz frei.' : x.message;
+  } finally {
+    $('n-los').textContent = 'Hinzufügen';
+    $('n-los').disabled = !neue.length;
+  }
+};
+
+// ---------------------------------------------------------------- Speicherplatz
+
+let dort = null;                          // [Bytes, Dokumente, Zeit]
+async function platzZeigen() {
+  const [teile, dateien] = await Promise.all([L.alle('teile'), L.alle('dateien')]), summe = (l, f) => l.reduce((s, x) => s + (f(x) || 0), 0);
+  const offen = summe(dateien, d => d.groesse), index = summe(teile, t => t.daten?.byteLength), n = dateien.filter(d => d.name.startsWith('d/')).length;
+  $('p-hier').textContent = `${mb(offen + index)} (${zahl(n)} ${n === 1 ? 'geöffnetes Dokument' : 'geöffnete Dokumente'} und der Suchindex)`;
+  const zeigen = () => { $('p-dort').textContent = `${mb(dort[0])} (${zahl(dort[1])} ${dort[1] === 1 ? 'Dokument' : 'Dokumente'})`; };
+  if (dort) zeigen(); else $('p-dort').textContent = 'wird ermittelt …';
+  if (dort && Date.now() - dort[2] < 5 * 60000) return;
+  try {
+    const listen = await Promise.all(['/d', '/v', '/i', '/e'].map(p => box.liste(p).catch(e => { if (e instanceof D.Fehlt) return []; throw e; })));
+    dort = [summe(listen.flat(), e => e.size), listen[0].length, Date.now()];
+    zeigen();
+  } catch (e) {
+    if (!dort) $('p-dort').textContent = e instanceof D.Offline ? 'nur mit Internet' : 'nicht verfügbar';
+  }
+}
+
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { versteckt = Date.now(); return; }
-  if (!schluessel) return;
+  if (!schluessel || $('d-dazu').open) return;      // nach dem Fotografieren nicht neu laden, sonst wären die Seiten weg
   if (einst.sperre && Date.now() - versteckt > 60000) return location.reload();
   const s = await L.lesen('werte', 'stand');
   if (!s || Date.now() - s > 5 * 60000) abgleichen();
@@ -776,11 +939,12 @@ async function los() {
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) {
     // Eine neue Fassung der App gleich zeigen, außer beim Lesen oder Tippen
-    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!blatt && !document.activeElement?.matches('input')) location.reload(); });
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!blatt && !$('d-dazu').open && !document.activeElement?.matches('input')) location.reload(); });
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   const zugang = await L.lesen('werte', 'dropbox');
   tresor = (await L.lesen('werte', 'tresor')) || null;
+  if (zugang?.rechte) darfAblegen = zugang.rechte.includes('files.content.write');
   if (zugang) { box = new D.Dropbox(zugang.appKey, zugang.dauertoken); return weiter(); }
   // iPads geben sich in Safari als Mac aus, haben aber einen Touchscreen
   const iphone = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
