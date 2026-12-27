@@ -1,7 +1,8 @@
 // Suche wie in Documizer (suche_index.py): gleiche Regeln, gleiche Reihenfolge der Treffer.
 const WORT = /[\p{L}\p{N}]+/gu;
 const NUR_ASCII = /^[\x00-\x7f]*$/;
-const GEWICHT = [8, 3, 1, 5];            // Name, Ordner, Inhalt, Beschreibung
+const GEWICHT = [8, 3, 1, 5, 2];         // Name, Ordner, Inhalt, Beschreibung, Schlagwörter
+const OHNE_SCHLAGWORTE = 4;              // „Nur ganze Wörter“ und Wortfolgen sehen nur die ersten vier Felder
 
 export function falten(t) {
   t = t.toLowerCase();
@@ -68,7 +69,7 @@ export function zerlegen(anfrage) {
   const erg = [];
   for (const m of anfrage.replace(/[„“”]/g, '"').replace(/(^|\s)[–—]/g, '$1-').matchAll(/(?<!\S)(-?)(?:"([^"]*)"?|(\S+))/g)) {
     const w = worte(falten(m[2] || m[3] || ''));
-    if (w.length) erg.push([w, !!m[1]]);
+    if (w.length) erg.push([w, !!m[1], !!m[2]]);
   }
   return erg;
 }
@@ -79,7 +80,7 @@ export class Index {
   /** zeilen: Einträge, wie Documizer sie ablegt (Reihenfolge der Felder siehe iphone_ablage.py). */
   constructor(zeilen) {
     this.docs = zeilen.map(z => ({ id: z[0], name: z[1], ordner: z[2], groesse: z[3], zeit: z[4], seiten: z[5], text: z[6], person: z[7], datum: z[8], absender: z[9],
-      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], tag: z[8] || tagAus(z[4]) }));
+      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', tag: z[8] || tagAus(z[4]) }));
     this.nach = new Map(this.docs.map(d => [d.id, d]));
     this.verzeichnis = new Map();          // Wort -> [Nummer, gewichtete Häufigkeit, Nummer, …]
     this.laengen = new Uint32Array(this.docs.length);
@@ -103,7 +104,7 @@ export class Index {
   }
 
   felder(d) {
-    return [falten(d.name.replace(/(?<=[^.])\.[^.]*$/, '')), falten(d.ordner), falten(d.text), falten(d.beschreibung)];
+    return [falten(d.name.replace(/(?<=[^.])\.[^.]*$/, '')), falten(d.ordner), falten(d.text), falten(d.beschreibung), falten(`${d.zusammenfassung}\n${d.schlagworte}\n${d.synonyme}`)];
   }
 
   genau(wort) {
@@ -153,7 +154,7 @@ export class Index {
     const erg = new Map();
     for (const nr of kandidaten) {
       let n = 0;
-      this.felder(this.docs[nr]).forEach((feld, i) => {
+      this.felder(this.docs[nr]).slice(0, OHNE_SCHLAGWORTE).forEach((feld, i) => {
         const w = worte(feld);
         for (let a = 0; a + folge.length <= w.length; a++) if (folge.every((x, j) => w[a + j] === x)) n += GEWICHT[i];
       });
@@ -168,15 +169,16 @@ export class Index {
     return erg;
   }
 
-  suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', grenze = 400 } = {}) {
+  suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', ganz = false, grenze = 400 } = {}) {
     const abs = falten(absender);
     const passt = d => (!person || (person === '-' ? !d.person : d.person === person)) && (!abs || (d.absender && falten(d.absender).includes(abs)))
       && (!von || d.tag >= von) && (!bis || d.tag <= bis) && (!ordner || d.ordner === ordner || d.ordner.startsWith(ordner + '/'));
     const teile = [], marken = [], aehnlich = [], unbekannt = [], verboten = new Set();
-    for (const [w, aus] of zerlegen(anfrage)) {
-      if (w.length > 1) {
+    for (const [w, aus, fest] of zerlegen(anfrage)) {
+      if (w.length > 1 || ganz || fest) {
         const f = this.wortfolge(w);
         if (aus) { for (const nr of f.keys()) verboten.add(nr); continue; }
+        if (w.length === 1 && !f.size) { unbekannt.push(w[0]); continue; }
         teile.push({ genau: [f], alle: [f] });
         marken.push(new Set(w));
         continue;
@@ -221,11 +223,12 @@ export class Index {
     }
     const alle = new Set(marken.flatMap(m => [...m]));
     for (const nr of nummern) {
-      const { text, ...d } = this.docs[nr];
+      const { text, synonyme, ...d } = this.docs[nr];
       erg.zahl[d.art]++;
       const liste = erg[d.art === 'bild' ? 'bilder' : 'dokumente'];
       if (liste.length >= grenze) continue;
       Object.assign(d, { stelle: '', seite: 0, marken: [], hatText: !!text.trim() }, alle.size ? fundstelle(text, marken, alle) : {});
+      if (alle.size && !d.stelle && d.art !== 'bild') d.stelle = ueberSchlagwort(d.zusammenfassung, d.schlagworte, synonyme, falten(d.name + ' ' + d.ordner), alle);
       liste.push(d);
     }
     return erg;
@@ -236,6 +239,14 @@ export class Index {
     const sortiert = m => [...m.keys()].sort((a, b) => a.localeCompare(b, 'de'));
     return { anzahl: this.docs.length, personen: sortiert(zaehle(d => d.person)), absender: sortiert(zaehle(d => d.absender)), ordner: sortiert(zaehle(d => d.ordner.split('/')[0])) };
   }
+}
+
+/** Erklärt einen Treffer, dessen Suchwort weder im Text noch im Namen steht. */
+export function ueberSchlagwort(zusammenfassung, schlagworte, synonyme, name, alle) {
+  if (worte(name).some(w => alle.has(w))) return '';
+  const treffer = [...new Set(`${schlagworte}, ${synonyme}`.split(', ').filter(w => worte(falten(w)).some(x => alle.has(x))))];
+  if (treffer.length) return 'Gefunden über Schlagwort: ' + treffer.slice(0, 4).join(', ');
+  return worte(falten(zusammenfassung)).some(w => alle.has(w)) ? 'Gefunden in der Zusammenfassung' : '';
 }
 
 /** Ausschnitt an der Stelle, an der möglichst viele Begriffe zusammenstehen, dazu Seite (ab 0) und gefundene Wörter. */

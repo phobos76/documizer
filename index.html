@@ -17,7 +17,7 @@
 <body>
 <div id="rand" aria-hidden="true"></div>
 <main id="start" hidden>
-  <img src="icon-192.png" alt="" width="84" height="84">
+  <img class="symbol" src="icon-192.png" alt="" width="84" height="84">
   <h1 id="s-titel">Documizer iOS</h1>
   <div id="s-inhalt"></div>
   <p id="s-fehler" class="fehler" role="alert"></p>
@@ -25,7 +25,7 @@
 
 <div id="suche" hidden>
   <header>
-    <div class="oben"><img src="icon-192.png" alt="Documizer iOS" width="50" height="50"><div class="feld">
+    <div class="oben"><img class="symbol" src="icon-192.png" alt="Documizer iOS" width="50" height="50"><div class="feld">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
       <input id="frage" type="search" enterkeyhint="search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="Strom Rechnung 2025" aria-label="Suchbegriffe">
       <button id="b-leeren" aria-label="Suche löschen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
@@ -50,7 +50,7 @@
 
 <dialog id="d-filter">
   <form method="dialog">
-    <h2>Filter</h2>
+    <h2 tabindex="-1">Filter</h2>
     <label>Person <select id="f-person"></select></label>
     <label>Absender <input id="f-absender" list="l-absender" autocomplete="off" placeholder="Alle"><datalist id="l-absender"></datalist></label>
     <label>Ordner <select id="f-ordner"></select></label>
@@ -59,6 +59,8 @@
       <label>Bis <input id="f-bis" autocomplete="off" placeholder="3.2025"></label>
     </div>
     <p class="klein" id="f-hinweis">Möglich sind 2025, 3.2025 oder 1.3.2025.</p>
+    <label class="schalter"><input type="checkbox" id="f-ganz"> Nur ganze Wörter</label>
+    <p class="klein">Sonst findet „Gehalt“ auch „Gehaltsabrechnung“.</p>
     <label>Sortierung <select id="f-sortierung"><option value="">Beste Treffer zuerst</option><option value="neu">Neueste zuerst</option><option value="alt">Älteste zuerst</option><option value="name">Name</option></select></label>
     <div class="paar"><button type="button" id="f-leeren">Zurücksetzen</button><button class="haupt">Fertig</button></div>
   </form>
@@ -66,16 +68,29 @@
 
 <dialog id="d-mehr">
   <form method="dialog">
-    <div class="marke"><img src="icon-192.png" alt="" width="52" height="52"><div><h2>Documizer iOS</h2><span>Einstellungen</span></div></div>
+    <div class="marke"><img class="symbol" src="icon-192.png" alt="" width="52" height="52"><div><h2 tabindex="-1">Documizer iOS</h2><span>Einstellungen</span></div></div>
     <label>Ähnliche Schreibweisen <select id="e-stufe"><option value="0">Aus: nur genau so</option><option value="1">Leicht: ein Buchstabe</option><option value="2">Mittel: auch Meier und Mayer</option><option value="3">Stark: bis zu drei Buchstaben</option></select></label>
+    <div class="titel" id="e-thema-titel">Farbthema: <span id="e-thema-name"></span></div>
+    <div id="e-themen" role="radiogroup" aria-labelledby="e-thema-titel"></div>
     <label>Darstellung <select id="e-farbe"><option value="">Wie im System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label>
+    <label>Symbol in der App <select id="e-symbol"><option value="">Dunkel</option><option value="hell">Hell</option></select></label>
     <label class="schalter"><input type="checkbox" id="e-sperre"> Passwort bei jedem Öffnen verlangen</label>
     <details><summary>So suchst du</summary>
-      <p><b>strom rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>-mahnung</b>: ohne dieses Wort<br><b>versicherung</b> findet auch Haftpflichtversicherung</p></details>
+      <p><b>strom rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>"gehalt"</b>: nur dieses ganze Wort<br><b>-mahnung</b>: ohne dieses Wort<br><b>gehalt</b> findet auch Gehaltsabrechnung, ein Sternchen ist nicht nötig. „Nur ganze Wörter“ im Filter stellt das ab<br><b>gehaltsabrechnung</b> findet über Schlagwörter auch eine Entgeltabrechnung</p></details>
     <button type="button" id="e-puffer">Geöffnete Dokumente vom Gerät entfernen</button>
     <button type="button" id="e-abmelden" class="gefahr">Abmelden und alles hier löschen</button>
     <button class="haupt">Fertig</button>
     <p class="klein" style="margin-top:14px">© 2026 Marc Hohmann, Karlsruhe<br>Erstellt mit Claude von Anthropic</p>
+  </form>
+</dialog>
+
+<dialog id="d-info">
+  <form method="dialog">
+    <h2 tabindex="-1" id="i-name"></h2>
+    <p id="i-text"></p>
+    <p class="klein" id="i-worte"></p>
+    <p class="klein">Von der KI erstellt, bitte im Zweifel im Dokument nachsehen.</p>
+    <div class="paar"><button type="button" id="i-oeffnen">Öffnen</button><button class="haupt">Schließen</button></div>
   </form>
 </dialog>
 

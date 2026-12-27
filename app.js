@@ -6,7 +6,7 @@ import { datumLesen } from './suche.js';
 const $ = id => document.getElementById(id);
 const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; };
 const zahl = n => n.toLocaleString('de-DE');
-const VORGABE = { stufe: 1, farbe: '', sperre: false, bereich: 'dokumente' };
+const VORGABE = { stufe: 1, farbe: '', sperre: false, bereich: 'dokumente', thema: 'standard', grundfarbe: '#7a4bc2', symbol: '' };
 
 let box = null, schluessel = null, tresor = null, einst = { ...VORGABE }, namen = {}, ergebnis = null, gleicht = false, versteckt = 0, geladen = false;
 
@@ -36,7 +36,17 @@ const fehlerZeigen = e => { $('s-fehler').textContent = e.message || String(e); 
 const absatz = t => el('p', { textContent: t });
 
 function installieren() {
-  startseite('Auf den Home-Bildschirm', absatz('So läuft die App im Vollbild und behält ihre Daten.'),
+  // iOS nimmt das Symbol, das beim Hinzufügen eingestellt ist. Später lässt es sich nicht mehr ändern
+  const wahl = el('div', { className: 'symbolwahl', role: 'radiogroup', ariaLabel: 'Symbol auf dem Home-Bildschirm' });
+  const knoepfe = [['', 'Dunkel'], ['hell', 'Hell']].map(([wert, name]) => {
+    const b = el('button', { type: 'button', role: 'radio', onclick: () => { symbolStellen(wert); stand(); } }, el('img', { src: symboldatei(wert, 192), alt: '', width: 64, height: 64 }), name);
+    b.wert = wert;
+    return b;
+  });
+  const stand = () => knoepfe.forEach(b => b.setAttribute('aria-checked', String(b.wert === einst.symbol)));
+  wahl.append(...knoepfe);
+  stand();
+  startseite('Auf den Home-Bildschirm', absatz('So läuft die App im Vollbild und behält ihre Daten. Wähle zuerst das Symbol:'), wahl,
     el('ol', {}, ...['Tippe in Safari auf „Teilen“. Je nach iOS-Fassung steckt es hinter den drei Punkten.', 'Wähle „Zum Home-Bildschirm“ und bestätige.', 'Öffne „Documizer iOS“ dort und mach dann in der App weiter.'].map(t => el('li', { textContent: t }))),
     el('button', { textContent: 'Hier im Browser fortfahren', onclick: () => anmelden() }));
 }
@@ -228,8 +238,8 @@ async function suchen() {
   if (!geladen) return;
   const nr = ++suchnr, von = datumLesen($('f-von').value, false), bis = datumLesen($('f-bis').value, true);
   $('f-hinweis').classList.toggle('fehler', von === null || bis === null);
-  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: $('f-ordner').value, von: von || '', bis: bis || '' };
-  const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, $('f-sortierung').value].filter(Boolean).length;
+  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: $('f-ordner').value, ganz: $('f-ganz').checked, von: von || '', bis: bis || '' };
+  const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, filter.ganz, $('f-sortierung').value].filter(Boolean).length;
   $('f-zahl').textContent = aktiv || '';
   $('b-filter').setAttribute('aria-label', aktiv ? `Filter, ${aktiv} aktiv` : 'Filter');
   $('b-filter').classList.toggle('an', !!aktiv);
@@ -249,7 +259,7 @@ async function suchen() {
 
 function lageText() {
   const e = ergebnis, liste = e[einst.bereich], n = e.zahl[einst.bereich === 'bilder' ? 'bild' : 'dokument'];
-  if (e.unbekannt.length) return `„${e.unbekannt[0]}“ kommt nirgends vor.` + (einst.stufe < 3 ? ' Unter Einstellungen kannst du ähnliche Schreibweisen weiter fassen.' : '');
+  if (e.unbekannt.length) return `„${e.unbekannt[0]}“ kommt nirgends vor.` + ($('f-ganz').checked ? ' Im Filter ist „Nur ganze Wörter“ eingeschaltet.' : einst.stufe < 3 ? ' Unter Einstellungen kannst du ähnliche Schreibweisen weiter fassen.' : '');
   if (!n) return 'Nichts gefunden.';
   return [liste.length < n ? `Die ersten ${liste.length} von ${zahl(n)}` : '', e.aehnlich.length ? 'Auch gesucht: ' + e.aehnlich.slice(0, 6).join(', ') + (e.aehnlich.length > 6 ? ' …' : '') : ''].filter(Boolean).join('. ');
 }
@@ -315,8 +325,23 @@ function stapel() {
     b.append(el('b', { textContent: d.name }), el('small', { textContent: (bilder ? [datumText(d)] : [datumText(d), namen[d.person] || d.person, d.absender, d.ordner.replaceAll('/', ' › ')]).filter(Boolean).join(' · ') }));
     const p = d.stelle || d.beschreibung || d.fehler;
     if (p) b.append(el('p', {}, markiert(p, d.marken)));
-    return el('li', {}, b);
+    const li = el('li', {}, b);
+    if (d.zusammenfassung) {
+      const i = el('button', { className: 'info', ariaLabel: 'Zusammenfassung', onclick: () => infoZeigen(d) });
+      i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg>';
+      li.className = 'mit-info';
+      li.append(i);
+    }
+    return li;
   }));
+}
+
+function infoZeigen(d) {
+  $('i-name').textContent = d.name;
+  $('i-text').textContent = d.zusammenfassung;
+  $('i-worte').textContent = d.schlagworte ? 'Schlagwörter: ' + d.schlagworte : '';
+  $('i-oeffnen').onclick = () => { $('d-info').close(); oeffnen(d); };
+  fensterZeigen('d-info');
 }
 
 /** Verschlüsselte Datei vom iPhone oder aus der Dropbox. */
@@ -568,27 +593,99 @@ $('a-teilen').onclick = async () => {
 
 const sichern = () => L.schreiben('werte', 'einstellungen', einst);
 const dunkel = matchMedia('(prefers-color-scheme: dark)');
+// Dieselben Farbthemen wie in Documizer am PC (gemeinsam.py)
+const THEMEN = { standard: ['Standard', ''], violett: ['Violett', '#7a4bc2'], blau: ['Blau', '#2f62d9'], gruen: ['Grün', '#1d8a55'], gelb: ['Gelb', '#e0b400'], orange: ['Orange', '#e07414'], rot: ['Rot', '#cf3a3a'], eigene: ['Eigene Farbe', ''] };
+
+/** Buntheit und Farbton einer Farbe im Farbraum OKLCH, in dem gleiche Helligkeit auch gleich gut lesbar heißt. */
+function buntheit(farbe) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(farbe.slice(i, i + 2), 16) / 255).map(c => (c > .04045 ? ((c + .055) / 1.055) ** 2.4 : c / 12.92));
+  const [l, m, s] = [.4122214708 * r + .5363325363 * g + .0514459929 * b, .2119034982 * r + .6806995451 * g + .1073969566 * b, .0883024619 * r + .2817188376 * g + .6299787005 * b].map(Math.cbrt);
+  const x = 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, y = .0259040371 * l + .7827717662 * m - .808675766 * s;
+  return [Math.min(1, Math.hypot(x, y) / .1), Math.atan2(y, x) * 180 / Math.PI];      // eine graue Grundfarbe färbt auch nur grau
+}
+
+const symboldatei = (wert, px) => `icon-${wert ? wert + '-' : ''}${px}.png`;
+function symbolStellen(wert) {
+  einst.symbol = wert;
+  for (const i of document.querySelectorAll('img.symbol')) i.src = symboldatei(wert, 192);
+  document.querySelector('link[rel=apple-touch-icon]').href = symboldatei(wert, 180);
+}
+
 function faerben() {
-  document.documentElement.style.colorScheme = einst.farbe;       // leer: wie im System
-  document.querySelector('meta[name=theme-color]').content = (einst.farbe ? einst.farbe === 'dark' : dunkel.matches) ? '#0a3947' : '#0b5c73';
+  const w = document.documentElement, farbe = einst.thema === 'eigene' ? einst.grundfarbe : THEMEN[einst.thema]?.[1];
+  w.style.colorScheme = einst.farbe;       // leer: wie im System
+  w.classList.toggle('bunt', !!farbe);
+  if (farbe) {
+    const [kraft, ton] = buntheit(farbe);
+    w.style.setProperty('--kraft', kraft.toFixed(3));
+    w.style.setProperty('--ton', ton.toFixed(1));
+  }
+  // Safari braucht hier eine schlichte Farbangabe, deshalb über einen gemalten Punkt umrechnen
+  const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+  c.fillStyle = getComputedStyle($('rand')).backgroundColor;
+  c.fillRect(0, 0, 1, 1);
+  document.querySelector('meta[name=theme-color]').content = '#' + [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function themenZeigen() {
+  $('e-thema-name').textContent = THEMEN[einst.thema][0];
+  for (const b of $('e-themen').querySelectorAll('[role=radio]')) b.setAttribute('aria-checked', String(b.dataset.thema === einst.thema));
+  $('e-eigene').value = einst.grundfarbe;
+  $('e-eigene').parentElement.style.background = einst.grundfarbe;
+}
+function themaWaehlen(name) {
+  einst.thema = name;
+  faerben();
+  themenZeigen();
+  farbeMerken();
+  sichern();
+}
+const farbeMerken = () => { try { localStorage.farbe = einst.farbe; localStorage.thema = einst.thema; localStorage.grundfarbe = einst.grundfarbe; } catch { /* dann erst nach dem Laden */ } };
+for (const [k, [name, farbe]] of Object.entries(THEMEN)) {
+  if (k === 'eigene') {                    // der Farbwähler von iOS liegt unsichtbar über dem Feld
+    const wahl = el('input', { type: 'color', id: 'e-eigene', ariaLabel: 'Eigene Farbe wählen', value: einst.grundfarbe });
+    wahl.oninput = () => { einst.grundfarbe = wahl.value; themaWaehlen('eigene'); };
+    wahl.onclick = () => { if (einst.thema !== 'eigene') themaWaehlen('eigene'); };
+    const l = el('label', { className: 'eigen' }, '+', wahl);
+    l.dataset.thema = k;
+    l.setAttribute('role', 'radio');
+    $('e-themen').append(l);
+  } else {
+    const b = el('button', { type: 'button', ariaLabel: name, onclick: () => themaWaehlen(k) });
+    b.dataset.thema = k;
+    b.setAttribute('role', 'radio');
+    b.style.background = farbe || '#0b5c73';
+    $('e-themen').append(b);
+  }
+}
+
+/** Fenster öffnen, ohne dass Safari gleich das erste Feld antippt und dessen Auswahlliste aufklappt. */
+function fensterZeigen(id) {
+  const d = $(id), f = d.querySelector('form');
+  f.inert = true;                          // was nicht ansprechbar ist, bekommt beim Öffnen auch nicht den Fokus
+  d.showModal();
+  f.inert = false;
+  d.querySelector('h2').focus({ preventScroll: true });
+  d.scrollTop = 0;
 }
 dunkel.addEventListener('change', faerben);
 $('e-farbe').onchange = () => {
   einst.farbe = $('e-farbe').value;
-  try { localStorage.farbe = einst.farbe; } catch { /* dann erst nach dem Laden */ }
+  farbeMerken();
   faerben();
   sichern();
 };
+$('e-symbol').onchange = () => { symbolStellen($('e-symbol').value); sichern(); };
 $('frage').oninput = () => { $('b-leeren').hidden = !$('frage').value; spaeter(); };
 $('b-leeren').onclick = () => { $('frage').value = ''; $('b-leeren').hidden = true; $('frage').focus(); spaeter(0); };
 $('frage').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 for (const b of ['dokumente', 'bilder']) $('r-' + b).onclick = () => { einst.bereich = b; sichern(); if (ergebnis) { zeigen(); scrollTo(0, 0); } };
-$('b-filter').onclick = () => $('d-filter').showModal();
-$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-sperre').checked = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; $('d-mehr').showModal(); };
+$('b-filter').onclick = () => fensterZeigen('d-filter');
+$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-symbol').value = einst.symbol; themenZeigen(); $('e-sperre').checked = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; fensterZeigen('d-mehr'); };
 for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d) d.close(); };
-for (const id of ['f-person', 'f-ordner', 'f-sortierung']) $(id).onchange = () => spaeter(0);
+for (const id of ['f-person', 'f-ordner', 'f-sortierung', 'f-ganz']) $(id).onchange = () => spaeter(0);
 for (const id of ['f-absender', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
-$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-ordner', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; spaeter(0); };
+$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-ordner', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; $('f-ganz').checked = false; spaeter(0); };
 $('b-neu').onclick = abgleichen;
 $('e-stufe').onchange = () => { einst.stufe = +$('e-stufe').value; sichern(); spaeter(0); };
 $('e-sperre').onchange = async () => {
@@ -613,11 +710,13 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 async function los() {
-  try { einst.farbe = localStorage.farbe || ''; } catch { /* gesperrt */ }
+  try { einst.farbe = localStorage.farbe || ''; einst.thema = THEMEN[localStorage.thema] ? localStorage.thema : 'standard'; einst.grundfarbe = localStorage.grundfarbe || einst.grundfarbe; } catch { /* gesperrt */ }
   faerben();                             // vor dem ersten Bild, sonst blitzt es hell auf
   await L.oeffnen();
   einst = { ...VORGABE, ...(await L.lesen('werte', 'einstellungen')) };
+  if (!THEMEN[einst.thema]) einst.thema = 'standard';
   faerben();
+  symbolStellen(einst.symbol);
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) {
     // Eine neue Fassung der App gleich zeigen, außer beim Lesen oder Tippen
