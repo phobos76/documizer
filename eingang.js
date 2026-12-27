@@ -58,4 +58,10 @@ export function paket(angaben, daten) {
   return erg;
 }
 
+/** Gegenstück zu paket(): { angaben, daten } */
+export function auspacken(roh) {
+  const b = new Uint8Array(roh), n = new DataView(b.buffer, b.byteOffset).getUint32(0, true);
+  return { angaben: JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))), daten: b.slice(4 + n) };
+}
+
 export const neueKennung = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');

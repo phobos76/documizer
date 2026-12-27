@@ -237,7 +237,14 @@ export class Index {
   uebersicht() {
     const zaehle = f => { const m = new Map(); for (const d of this.docs) { const k = f(d); if (k) m.set(k, (m.get(k) || 0) + 1); } return m; };
     const sortiert = m => [...m.keys()].sort((a, b) => a.localeCompare(b, 'de'));
-    return { anzahl: this.docs.length, personen: sortiert(zaehle(d => d.person)), absender: sortiert(zaehle(d => d.absender)), ordner: sortiert(zaehle(d => d.ordner.split('/')[0])) };
+    return { anzahl: this.docs.length, personen: sortiert(zaehle(d => d.person)), absender: sortiert(zaehle(d => d.absender)), ordner: this.ordnerliste() };
+  }
+
+  /** Alle Ordner samt Unterordnern, jede Ebene nach Namen sortiert. */
+  ordnerliste() {
+    const alle = new Set();
+    for (const d of this.docs) if (d.ordner) { const t = d.ordner.split('/'); t.forEach((_, i) => alle.add(t.slice(0, i + 1).join('/'))); }
+    return [...alle].sort((a, b) => a.localeCompare(b, 'de'));
   }
 }
 

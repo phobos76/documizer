@@ -81,11 +81,23 @@ export class Dropbox {
     await this.anfrage('https://content.dropboxapi.com/2/files/upload', { 'Dropbox-API-Arg': JSON.stringify({ path: pfad, mode: 'overwrite', mute: true }), 'Content-Type': 'application/octet-stream' }, daten);
   }
 
+  /** Zugang bei Dropbox ungültig machen, samt Dauertoken. Eine Kopie davon nützt danach niemandem mehr. */
+  async widerrufen() {
+    try {
+      await this.anfrage('https://api.dropboxapi.com/2/auth/token/revoke', {});
+    } catch (e) {
+      if (!(e instanceof NeuAnmelden)) throw e;          // schon ungültig
+    }
+  }
+
+  /** false, wenn es die Datei nicht mehr gab */
   async entfernen(pfad) {
     try {
       await this.anfrage('https://api.dropboxapi.com/2/files/delete_v2', { 'Content-Type': 'application/json' }, JSON.stringify({ path: pfad }));
+      return true;
     } catch (e) {
       if (!(e instanceof Fehlt)) throw e;
+      return false;
     }
   }
 
