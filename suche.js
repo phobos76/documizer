@@ -192,7 +192,7 @@ export class Index {
       teile.push({ genau: gm, alle: [...gm, ...a.map(x => this.einzeln(x))] });
       marken.push(new Set([...g, ...a]));
     }
-    const erg = { bilder: [], dokumente: [], zahl: { bild: 0, dokument: 0 }, aehnlich: [...new Set(aehnlich)], unbekannt };
+    const erg = { dokumente: [], bilder: [], fotos: [], zahl: { dokument: 0, bild: 0, foto: 0 }, aehnlich: [...new Set(aehnlich)], unbekannt };
     if (unbekannt.length) return erg;
 
     let nummern;
@@ -225,10 +225,10 @@ export class Index {
     for (const nr of nummern) {
       const { text, synonyme, ...d } = this.docs[nr];
       erg.zahl[d.art]++;
-      const liste = erg[d.art === 'bild' ? 'bilder' : 'dokumente'];
+      const liste = erg[{ bild: 'bilder', foto: 'fotos' }[d.art] || 'dokumente'];
       if (liste.length >= grenze) continue;
       Object.assign(d, { stelle: '', seite: 0, marken: [], hatText: !!text.trim() }, alle.size ? fundstelle(text, marken, alle) : {});
-      if (alle.size && !d.stelle && d.art !== 'bild') d.stelle = ueberSchlagwort(d.zusammenfassung, d.schlagworte, synonyme, falten(d.name + ' ' + d.ordner), alle);
+      if (alle.size && !d.stelle && d.art === 'dokument') d.stelle = ueberSchlagwort(d.zusammenfassung, d.schlagworte, synonyme, falten(d.name + ' ' + d.ordner), alle);
       liste.push(d);
     }
     return erg;

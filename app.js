@@ -11,6 +11,8 @@ const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.cr
 const zahl = n => n.toLocaleString('de-DE');
 const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', thema: 'standard', grundfarbe: '#7a4bc2', symbol: '', feiertage: true, sperreGefragt: false };
 
+const BEREICHE = { dokumente: ['dokument', 'Dokumente'], bilder: ['bild', 'Bilder'], fotos: ['foto', 'Fotos'] };      // Liste: [Art im Index, Reiter]
+
 let box = null, schluessel = null, tresor = null, einst = { ...VORGABE }, namen = {}, ergebnis = null, gleicht = false, versteckt = 0, geladen = false;
 
 // ---------------------------------------------------------------- Arbeiter
@@ -326,18 +328,15 @@ async function suchen() {
   if (nr !== suchnr) return;
   ergebnis = e;
   const s = $('f-sortierung').value, nach = { neu: (a, b) => b.tag.localeCompare(a.tag), alt: (a, b) => a.tag.localeCompare(b.tag), name: (a, b) => a.name.localeCompare(b.name, 'de') }[s];
-  if (nach) { e.dokumente.sort(nach); e.bilder.sort(nach); }
-  // Gibt es nur im anderen Bereich Treffer, gleich dorthin wechseln
-  if (text.trim()) {
-    if (einst.bereich === 'dokumente' && !e.zahl.dokument && e.zahl.bild) einst.bereich = 'bilder';
-    else if (einst.bereich === 'bilder' && !e.zahl.bild && e.zahl.dokument) einst.bereich = 'dokumente';
-  }
+  if (nach) { for (const b in BEREICHE) e[b].sort(nach); }
+  // Gibt es nur in einem anderen Bereich Treffer, gleich dorthin wechseln
+  if (text.trim() && !e.zahl[BEREICHE[einst.bereich][0]]) einst.bereich = Object.keys(BEREICHE).find(b => e.zahl[BEREICHE[b][0]]) || einst.bereich;
   zeigen();
   scrollTo(0, 0);
 }
 
 function lageText() {
-  const e = ergebnis, liste = e[einst.bereich], n = e.zahl[einst.bereich === 'bilder' ? 'bild' : 'dokument'];
+  const e = ergebnis, liste = e[einst.bereich], n = e.zahl[BEREICHE[einst.bereich][0]];
   if (e.unbekannt.length) return `„${e.unbekannt[0]}“ kommt nirgends vor.` + ($('f-ganz').checked ? ' Im Filter ist „Nur ganze Wörter“ eingeschaltet.' : einst.stufe < 3 ? ' Unter Einstellungen kannst du ähnliche Schreibweisen weiter fassen.' : '');
   if (!n) return 'Nichts gefunden.';
   return [liste.length < n ? `Die ersten ${liste.length} von ${zahl(n)}` : '', e.aehnlich.length ? 'Auch gesucht: ' + e.aehnlich.slice(0, 6).join(', ') + (e.aehnlich.length > 6 ? ' …' : '') : ''].filter(Boolean).join('. ');
@@ -379,13 +378,13 @@ const bildSicht = new IntersectionObserver(e => { for (const x of e) if (x.isInt
 let bildadressen = [];
 
 function zeigen() {
-  for (const [b, k] of [['dokumente', 'dokument'], ['bilder', 'bild']]) {
-    $('r-' + b).textContent = `${b === 'bilder' ? 'Bilder' : 'Dokumente'} ${zahl(ergebnis.zahl[k])}`;
+  for (const [b, [k, name]] of Object.entries(BEREICHE)) {
+    $('r-' + b).replaceChildren(name, el('small', { textContent: ' ' + zahl(ergebnis.zahl[k]) }));
     $('r-' + b).setAttribute('aria-selected', String(einst.bereich === b));
   }
   bildadressen.forEach(URL.revokeObjectURL);
   bildadressen = [];
-  $('treffer').className = einst.bereich;
+  $('treffer').className = einst.bereich === 'dokumente' ? 'dokumente' : 'bilder';
   $('treffer').replaceChildren();
   gezeigt = 0;
   lage(lageText());
@@ -395,7 +394,7 @@ function zeigen() {
 }
 
 function stapel() {
-  const liste = ergebnis[einst.bereich].slice(gezeigt, gezeigt + 40), bilder = einst.bereich === 'bilder';
+  const liste = ergebnis[einst.bereich].slice(gezeigt, gezeigt + 40), bilder = einst.bereich !== 'dokumente';
   gezeigt += liste.length;
   $('treffer').append(...liste.map(d => {
     const b = el('button', { onclick: () => oeffnen(d) });
@@ -768,7 +767,7 @@ $('e-symbol').onchange = () => { symbolStellen($('e-symbol').value); sichern(); 
 $('frage').oninput = () => { $('b-leeren').hidden = !$('frage').value; spaeter(); };
 $('b-leeren').onclick = () => { $('frage').value = ''; $('b-leeren').hidden = true; $('frage').focus(); spaeter(0); };
 $('frage').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
-for (const b of ['dokumente', 'bilder']) $('r-' + b).onclick = () => { einst.bereich = b; sichern(); if (ergebnis) { zeigen(); scrollTo(0, 0); } };
+for (const b in BEREICHE) $('r-' + b).onclick = () => { einst.bereich = b; sichern(); if (ergebnis) { zeigen(); scrollTo(0, 0); } };
 $('b-filter').onclick = () => fensterZeigen('d-filter');
 $('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-symbol').value = einst.symbol; $('e-feiertage').checked = einst.feiertage; themenZeigen(); $('e-sperre').value = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; abmeldung = 0; platzZeigen(); fensterZeigen('d-mehr'); };
 for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d) d.close(); };
@@ -1070,6 +1069,7 @@ async function los() {
   if (!THEMEN[einst.thema]) einst.thema = 'standard';
   if (einst.sperre === true) einst.sperre = 'passwort';      // bis Fassung 9 nur an oder aus
   einst.sperre ||= '';
+  if (!BEREICHE[einst.bereich]) einst.bereich = 'dokumente';
   faerben();
   symbolStellen(einst.symbol);
   navigator.storage?.persist?.().catch(() => {});
