@@ -10,8 +10,8 @@ async function oeffnen(schluessel, name, daten) {
   return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(3, 15), additionalData: text.encode(name) }, schluessel, b.subarray(15));
 }
 
-/** Passwort prüfen und den Schlüssel für die Inhalte liefern. Er lässt sich nicht mehr auslesen, nur noch benutzen. */
-export async function aufschliessen(tresor, passwort) {
+/** Passwort prüfen und den Schlüssel für die Inhalte als Bytes liefern. */
+export async function schluesselBytes(tresor, passwort) {
   const pw = await crypto.subtle.importKey('raw', text.encode(passwort.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
   const kek = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: ausB64(tresor.salz), iterations: tresor.runden }, pw,
     { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
@@ -22,8 +22,12 @@ export async function aufschliessen(tresor, passwort) {
     throw new FalschesPasswort('Das Passwort stimmt nicht.');
   }
   const hmac = await crypto.subtle.importKey('raw', haupt, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return crypto.subtle.importKey('raw', await crypto.subtle.sign('HMAC', hmac, text.encode('inhalt')), 'AES-GCM', false, ['decrypt']);
+  return crypto.subtle.sign('HMAC', hmac, text.encode('inhalt'));
 }
+
+/** Schlüssel zum Benutzen. Auslesen lässt er sich nicht mehr. */
+export const benutzbar = roh => crypto.subtle.importKey('raw', roh, 'AES-GCM', false, ['decrypt']);
+export const aufschliessen = async (tresor, passwort) => benutzbar(await schluesselBytes(tresor, passwort));
 
 export const datei = (schluessel, name, daten) => oeffnen(schluessel, name, daten);
 

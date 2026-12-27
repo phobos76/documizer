@@ -74,13 +74,24 @@
     <div id="e-themen" role="radiogroup" aria-labelledby="e-thema-titel"></div>
     <label>Darstellung <select id="e-farbe"><option value="">Wie im System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label>
     <label>Symbol in der App <select id="e-symbol"><option value="">Dunkel</option><option value="hell">Hell</option></select></label>
-    <label class="schalter"><input type="checkbox" id="e-sperre"> Passwort bei jedem Öffnen verlangen</label>
+    <label>Beim Öffnen entsperren <select id="e-sperre"><option value="">Nicht nötig</option><option value="gesicht">Mit Face ID oder Touch ID</option><option value="passwort">Mit Passwort</option></select></label>
     <details><summary>So suchst du</summary>
       <p><b>strom rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>"gehalt"</b>: nur dieses ganze Wort<br><b>-mahnung</b>: ohne dieses Wort<br><b>gehalt</b> findet auch Gehaltsabrechnung, ein Sternchen ist nicht nötig. „Nur ganze Wörter“ im Filter stellt das ab<br><b>gehaltsabrechnung</b> findet über Schlagwörter auch eine Entgeltabrechnung</p></details>
     <button type="button" id="e-puffer">Geöffnete Dokumente vom Gerät entfernen</button>
     <button type="button" id="e-abmelden" class="gefahr">Abmelden und alles hier löschen</button>
     <button class="haupt">Fertig</button>
     <p class="klein" style="margin-top:14px">© 2026 Marc Hohmann, Karlsruhe<br>Erstellt mit Claude von Anthropic</p>
+  </form>
+</dialog>
+
+<dialog id="d-gesicht">
+  <form method="dialog">
+    <h2 tabindex="-1">Face ID oder Touch ID einrichten</h2>
+    <p>Gib einmal dein Passwort aus Documizer ein. iOS fragt danach, ob es einen Passkey für „Documizer iOS“ sichern soll. Bestätige das.</p>
+    <label>Passwort aus Documizer <input id="g-passwort" type="password" autocomplete="current-password" required></label>
+    <p class="fehler" id="g-fehler" role="alert"></p>
+    <p class="klein">Dein Passwort bleibt gültig und ist der Ausweg, falls Face ID einmal nicht klappt.</p>
+    <div class="paar"><button type="button" id="g-abbrechen">Abbrechen</button><button class="haupt" id="g-los">Einrichten</button></div>
   </form>
 </dialog>
 

@@ -1,12 +1,13 @@
 import * as T from './tresor.js';
 import * as D from './dropbox.js';
 import * as L from './speicher.js';
+import * as F from './gesicht.js';
 import { datumLesen } from './suche.js';
 
 const $ = id => document.getElementById(id);
 const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; };
 const zahl = n => n.toLocaleString('de-DE');
-const VORGABE = { stufe: 1, farbe: '', sperre: false, bereich: 'dokumente', thema: 'standard', grundfarbe: '#7a4bc2', symbol: '' };
+const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', thema: 'standard', grundfarbe: '#7a4bc2', symbol: '' };
 
 let box = null, schluessel = null, tresor = null, einst = { ...VORGABE }, namen = {}, ergebnis = null, gleicht = false, versteckt = 0, geladen = false;
 
@@ -96,6 +97,25 @@ function nichtsDa() {
     b, el('button', { textContent: 'Mit anderem App-Schlüssel anmelden', onclick: () => anmelden() }));
 }
 
+/** Mit Face ID öffnen. iOS fragt gleich beim Start danach, bei Abbruch bleiben Button und Passwort. */
+function gesichtFragen(g) {
+  const los = el('button', { className: 'haupt', textContent: 'Mit Face ID oder Touch ID entsperren' });
+  const versuch = async () => {
+    los.disabled = true;
+    $('s-fehler').textContent = '';
+    try {
+      schluessel = await T.benutzbar(await F.entsperren(g));
+      await sucheOeffnen();
+    } catch (e) {
+      if (los.isConnected && !$('start').hidden) fehlerZeigen(e);
+      los.disabled = false;
+    }
+  };
+  los.onclick = versuch;
+  startseite('Documizer iOS', los, el('button', { textContent: 'Passwort verwenden', onclick: () => passwortFragen() }));
+  versuch();
+}
+
 function passwortFragen() {
   const pw = el('input', { id: 'passwort', type: 'password', autocomplete: 'current-password' });
   const los = el('button', { className: 'haupt', textContent: 'Entsperren' });
@@ -106,6 +126,8 @@ function passwortFragen() {
     los.textContent = 'Einen Moment …';
     try {
       schluessel = await T.aufschliessen(tresor, pw.value);
+      // Neue Ablage oder gelöschter Eintrag: Face ID muss neu eingerichtet werden, bis dahin gilt das Passwort
+      if (einst.sperre === 'gesicht' && (await L.lesen('werte', 'gesicht'))?.kennung !== tresor.kennung) { einst.sperre = 'passwort'; await sichern(); }
       if (!einst.sperre) await L.schreiben('werte', 'schluessel', { schluessel, kennung: tresor.kennung });
       await sucheOeffnen();
     } catch (x) {
@@ -131,6 +153,8 @@ async function weiter() {
   }
   const s = await L.lesen('werte', 'schluessel');
   if (s && s.kennung === tresor.kennung) { schluessel = s.schluessel; return sucheOeffnen(); }
+  const g = einst.sperre === 'gesicht' && await L.lesen('werte', 'gesicht');
+  if (g && g.kennung === tresor.kennung) return gesichtFragen(g);
   passwortFragen();
 }
 
@@ -182,7 +206,7 @@ async function abgleichen() {
     if (neu.kennung !== tresor.kennung) {    // Ablage wurde neu angelegt
       tresor = neu;
       schluessel = null;
-      await Promise.all([L.loeschen('werte', 'schluessel'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
+      await Promise.all([L.loeschen('werte', 'schluessel'), L.loeschen('werte', 'gesicht'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
       return passwortFragen();
     }
     tresor = neu;
@@ -681,7 +705,7 @@ $('b-leeren').onclick = () => { $('frage').value = ''; $('b-leeren').hidden = tr
 $('frage').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 for (const b of ['dokumente', 'bilder']) $('r-' + b).onclick = () => { einst.bereich = b; sichern(); if (ergebnis) { zeigen(); scrollTo(0, 0); } };
 $('b-filter').onclick = () => fensterZeigen('d-filter');
-$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-symbol').value = einst.symbol; themenZeigen(); $('e-sperre').checked = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; fensterZeigen('d-mehr'); };
+$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-symbol').value = einst.symbol; themenZeigen(); $('e-sperre').value = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; fensterZeigen('d-mehr'); };
 for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d) d.close(); };
 for (const id of ['f-person', 'f-ordner', 'f-sortierung', 'f-ganz']) $(id).onchange = () => spaeter(0);
 for (const id of ['f-absender', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
@@ -689,10 +713,40 @@ $('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-o
 $('b-neu').onclick = abgleichen;
 $('e-stufe').onchange = () => { einst.stufe = +$('e-stufe').value; sichern(); spaeter(0); };
 $('e-sperre').onchange = async () => {
-  einst.sperre = $('e-sperre').checked;
+  const neu = $('e-sperre').value;
+  if (neu === 'gesicht') { $('e-sperre').value = einst.sperre; return gesichtEinrichten(); }
+  await sperreSetzen(neu);
+};
+async function sperreSetzen(neu, gesicht = null) {
+  if (gesicht) await L.schreiben('werte', 'gesicht', gesicht);
+  einst.sperre = neu;
   await sichern();
-  if (einst.sperre) await L.loeschen('werte', 'schluessel');
+  if (!gesicht) await L.loeschen('werte', 'gesicht');
+  if (neu) await L.loeschen('werte', 'schluessel');
   else await L.schreiben('werte', 'schluessel', { schluessel, kennung: tresor.kennung });
+  $('e-sperre').value = neu;
+}
+async function gesichtEinrichten() {
+  $('g-passwort').value = '';
+  $('g-fehler').textContent = await F.moeglich() ? '' : 'Face ID oder Touch ID ist auf diesem Gerät nicht eingerichtet.';
+  $('g-los').disabled = !!$('g-fehler').textContent;
+  fensterZeigen('d-gesicht');
+}
+$('g-abbrechen').onclick = () => $('d-gesicht').close();
+$('d-gesicht').querySelector('form').onsubmit = async e => {
+  e.preventDefault();
+  if ($('g-los').disabled) return;
+  $('g-los').disabled = true;
+  $('g-fehler').textContent = '';
+  try {
+    await sperreSetzen('gesicht', await F.einrichten(await T.schluesselBytes(tresor, $('g-passwort').value), tresor.kennung));
+    $('d-gesicht').close();
+  } catch (x) {
+    $('g-fehler').textContent = x.message;
+  } finally {
+    $('g-los').disabled = false;
+    $('g-passwort').value = '';
+  }
 };
 $('e-puffer').onclick = async () => { await L.leeren('dateien'); $('e-puffer').textContent = 'Entfernt'; setTimeout(() => { $('e-puffer').textContent = 'Geöffnete Dokumente vom Gerät entfernen'; }, 1500); };
 $('e-abmelden').onclick = async () => {
@@ -715,6 +769,8 @@ async function los() {
   await L.oeffnen();
   einst = { ...VORGABE, ...(await L.lesen('werte', 'einstellungen')) };
   if (!THEMEN[einst.thema]) einst.thema = 'standard';
+  if (einst.sperre === true) einst.sperre = 'passwort';      // bis Fassung 9 nur an oder aus
+  einst.sperre ||= '';
   faerben();
   symbolStellen(einst.symbol);
   navigator.storage?.persist?.().catch(() => {});
