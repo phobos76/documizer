@@ -80,7 +80,7 @@ export class Index {
   /** zeilen: Einträge, wie Documizer sie ablegt (Reihenfolge der Felder siehe iphone_ablage.py). */
   constructor(zeilen) {
     this.docs = zeilen.map(z => ({ id: z[0], name: z[1], ordner: z[2], groesse: z[3], zeit: z[4], seiten: z[5], text: z[6], person: z[7], datum: z[8], absender: z[9],
-      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', tag: z[8] || tagAus(z[4]) }));
+      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', ohne: z[18] || '', tag: z[8] || tagAus(z[4]) }));
     this.nach = new Map(this.docs.map(d => [d.id, d]));
     this.aufbauen();
   }

@@ -409,14 +409,26 @@ function stapel() {
       i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg>';
       li.className = 'mit-info';
       li.append(i);
+    } else if (OHNE[d.ohne]) {
+      const i = el('button', { className: 'info ohne', ariaLabel: 'Keine Zusammenfassung', onclick: () => infoZeigen(d) });
+      i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.7 18.3L18.3 5.7"/></svg>';
+      li.className = 'mit-info';
+      li.append(i);
     }
     return li;
   }));
 }
 
+/** Warum es zu einem Dokument keine Zusammenfassung gibt, wie in der Suche am PC. */
+const OHNE = {
+  wenig: 'Keine Zusammenfassung: Die Datei enthält zu wenig Text dafür oder ist nicht lesbar.',
+  ki: 'Keine Zusammenfassung: Die KI konnte mit dem Inhalt nichts anfangen, das kommt z. B. bei Tabellen vor. Am PC kannst du es in der Suche mit „Von der KI neu zusammenfassen“ noch einmal versuchen.',
+};
+
 function infoZeigen(d) {
   $('i-name').textContent = d.name;
-  $('i-text').textContent = d.zusammenfassung;
+  $('i-text').textContent = d.zusammenfassung || OHNE[d.ohne];
+  $('i-ki').hidden = !d.zusammenfassung;
   $('i-worte').textContent = d.schlagworte ? 'Schlagwörter: ' + d.schlagworte : '';
   $('i-oeffnen').onclick = () => { $('d-info').close(); oeffnen(d); };
   fensterZeigen('d-info');
