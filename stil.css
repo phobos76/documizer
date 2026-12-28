@@ -39,6 +39,8 @@ header{position:sticky;top:0;z-index:2;background:var(--petrol);color:#fff;paddi
 #stand{margin:0 0 7px;min-height:19px;font-size:13.5px;line-height:19px;color:#ffffffd9}#lage:empty+#treffer{margin-top:4px}
 /* Auf dem iPad passen Suchfeld, Reiter und Symbole in eine Zeile */
 @media(min-width:820px){header{display:flex;flex-wrap:wrap;gap:0 14px;align-items:center}#stand{flex:1 0 100%}header .oben{flex:1 1 300px}header .zeile{margin-top:0;flex-wrap:nowrap}}
+/* iPad, auch hochkant: größere Reiter. Die Höhe schließt quer gehaltene iPhones aus */
+@media(min-width:740px) and (min-height:600px){.reiter{border-radius:14px}.reiter button{min-height:44px;padding:0 20px;font-size:16px}.zeile .werkzeug .rund{min-height:44px}}
 #lage{margin:0;padding:4px 16px 8px;font-size:14px;color:var(--leise)}#lage:empty{display:none}
 #treffer{list-style:none;margin:0;padding:0;max-width:760px;margin-inline:auto}
 #treffer>li>button:first-child{display:block;width:100%;text-align:left;border-radius:0;background:none;color:var(--ink);font-weight:400;padding:13px 16px;border-bottom:1px solid var(--linie)}
