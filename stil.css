@@ -5,8 +5,9 @@
 [hidden]{display:none!important}
 /* Ab iOS 26 zeichnet das System in Apps vom Home-Bildschirm oben einen Weichzeichner, rund 40 Punkte weit in die Seite hinein.
    #rand ist die deckende, feste Fläche, an der iOS stattdessen die Farbe abliest. --oben hält Bedienelemente zusätzlich aus dem Bereich heraus. */
-:root{--oben:env(safe-area-inset-top)}#rand{display:none}
+:root{--oben:env(safe-area-inset-top);--kopf:calc(env(safe-area-inset-top) + 8px)}#rand{display:none}
 @media(display-mode:standalone){:root{--oben:calc(env(safe-area-inset-top) + 34px)}
+:root{--kopf:calc(env(safe-area-inset-top) + 18px)}
 #rand{display:block;position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 14px);background:var(--petrol);z-index:6}}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--grund);color:var(--ink);font:16px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif;overflow-wrap:anywhere}
@@ -25,8 +26,8 @@ a.knopf[aria-disabled=true]{opacity:.4;pointer-events:none}
 label{display:block;font-weight:600;font-size:15px;margin-bottom:14px}
 label input:not([type=checkbox]),select{display:block;width:100%;min-height:46px;margin-top:5px;padding:0 12px;border:1px solid var(--linie);border-radius:12px;background:var(--grund);font-size:16px;font-weight:400;appearance:none}
 .schalter{display:flex;gap:12px;align-items:center;min-height:44px}.schalter input{width:24px;height:24px;accent-color:var(--akzent)}
-header{position:sticky;top:0;z-index:2;background:var(--petrol);color:#fff;padding:calc(var(--oben) + 10px) max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left))}
-.oben{display:flex;gap:10px}.oben img,.marke img,main>img{border-radius:13px;flex:none;background:#fff}.oben .feld{flex:1}
+header{position:sticky;top:0;z-index:2;background:var(--petrol);color:#fff;padding:var(--kopf) max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left))}
+.oben{display:flex;gap:10px}.oben img,.marke img,main>img{border-radius:13px;flex:none}.oben .feld{flex:1}
 .marke{display:flex;gap:14px;align-items:center;margin-bottom:18px}.marke h2{margin:0}.marke span{color:var(--leise)}
 .feld{display:flex;align-items:center;gap:8px;background:var(--feld);color:var(--ink);border-radius:14px;padding:0 14px}
 .feld svg{color:var(--leise)}.feld input{flex:1;height:50px;border:0;background:none;font-size:18px;outline:0;appearance:none}.feld:focus-within{box-shadow:0 0 0 3px var(--ring)}.feld input::-webkit-search-cancel-button{display:none}
@@ -34,7 +35,10 @@ header{position:sticky;top:0;z-index:2;background:var(--petrol);color:#fff;paddi
 .zeile{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.zeile button{color:#fff;background:#ffffff24}
 .rund{display:flex;align-items:center;justify-content:center;gap:4px;padding:0 10px;min-width:44px;flex:none}#f-zahl:empty{display:none}#b-neu.dreht svg{animation:drehen 1s linear infinite}@keyframes drehen{to{transform:rotate(1turn)}}.rund.an{background:#fff!important;color:var(--wahl)!important}
 .werkzeug{display:flex;gap:6px;margin-left:auto}@media(max-width:430px){.reiter button{padding:0 5px;font-size:13px}.werkzeug{gap:4px}.zeile .werkzeug .rund{min-width:40px;padding:0 6px}}@media(max-width:340px){.reiter button{padding:0 3px;font-size:12px}.zeile .werkzeug .rund{min-width:36px;padding:0 3px}}.reiter{display:flex;flex:1 0 auto;background:#00000030;border-radius:12px}.reiter button{flex:1 1 auto;padding:0 8px;background:none;font-size:13.5px;line-height:1.2;white-space:nowrap}.reiter small{display:block;font-size:11.5px;font-weight:500;opacity:.85}.reiter button[aria-selected=true]{background:#fff;color:var(--wahl)}
-#stand{margin:0;padding:9px 16px 0;font-size:13.5px;color:var(--leise)}#stand:empty{display:none}#stand+#lage:empty+#treffer{margin-top:4px}
+/* Der Stand nutzt den Streifen über dem Suchfeld, den der Weichzeichner von iOS sonst leer lässt */
+#stand{margin:0 0 7px;min-height:19px;font-size:13.5px;line-height:19px;color:#ffffffd9}#lage:empty+#treffer{margin-top:4px}
+/* Auf dem iPad passen Suchfeld, Reiter und Symbole in eine Zeile */
+@media(min-width:820px){header{display:flex;flex-wrap:wrap;gap:0 14px;align-items:center}#stand{flex:1 0 100%}header .oben{flex:1 1 300px}header .zeile{margin-top:0;flex-wrap:nowrap}}
 #lage{margin:0;padding:4px 16px 8px;font-size:14px;color:var(--leise)}#lage:empty{display:none}
 #treffer{list-style:none;margin:0;padding:0;max-width:760px;margin-inline:auto}
 #treffer>li>button:first-child{display:block;width:100%;text-align:left;border-radius:0;background:none;color:var(--ink);font-weight:400;padding:13px 16px;border-bottom:1px solid var(--linie)}

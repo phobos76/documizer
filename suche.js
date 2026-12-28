@@ -82,6 +82,10 @@ export class Index {
     this.docs = zeilen.map(z => ({ id: z[0], name: z[1], ordner: z[2], groesse: z[3], zeit: z[4], seiten: z[5], text: z[6], person: z[7], datum: z[8], absender: z[9],
       art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', tag: z[8] || tagAus(z[4]) }));
     this.nach = new Map(this.docs.map(d => [d.id, d]));
+    this.aufbauen();
+  }
+
+  aufbauen() {
     this.verzeichnis = new Map();          // Wort -> [Nummer, gewichtete Häufigkeit, Nummer, …]
     this.laengen = new Uint32Array(this.docs.length);
     let summe = 0;
@@ -103,7 +107,18 @@ export class Index {
     this.klaenge = null;
   }
 
+  /** Derselbe Bestand, aber es zählen nur die Dateinamen. */
+  nurNamen() {
+    if (!this.namen) {
+      this.namen = Object.create(Index.prototype);
+      Object.assign(this.namen, { docs: this.docs, nach: this.nach, nurName: true });
+      this.namen.aufbauen();
+    }
+    return this.namen;
+  }
+
   felder(d) {
+    if (this.nurName) return [falten(d.name.replace(/(?<=[^.])\.[^.]*$/, ''))];
     return [falten(d.name.replace(/(?<=[^.])\.[^.]*$/, '')), falten(d.ordner), falten(d.text), falten(d.beschreibung), falten(`${d.zusammenfassung}\n${d.schlagworte}\n${d.synonyme}`)];
   }
 
@@ -169,7 +184,8 @@ export class Index {
     return erg;
   }
 
-  suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', ganz = false, grenze = 400 } = {}) {
+  suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', ganz = false, nurName = false, grenze = 400 } = {}) {
+    if (nurName && !this.nurName) return this.nurNamen().suchen(anfrage, { stufe, person, absender, von, bis, ordner, ganz, grenze });
     const abs = falten(absender);
     const passt = d => (!person || (person === '-' ? !d.person : d.person === person)) && (!abs || (d.absender && falten(d.absender).includes(abs)))
       && (!von || d.tag >= von) && (!bis || d.tag <= bis) && (!ordner || d.ordner === ordner || d.ordner.startsWith(ordner + '/'));
@@ -227,8 +243,8 @@ export class Index {
       erg.zahl[d.art]++;
       const liste = erg[{ bild: 'bilder', foto: 'fotos' }[d.art] || 'dokumente'];
       if (liste.length >= grenze) continue;
-      Object.assign(d, { stelle: '', seite: 0, marken: [], hatText: !!text.trim() }, alle.size ? fundstelle(text, marken, alle) : {});
-      if (alle.size && !d.stelle && d.art === 'dokument') d.stelle = ueberSchlagwort(d.zusammenfassung, d.schlagworte, synonyme, falten(d.name + ' ' + d.ordner), alle);
+      Object.assign(d, { stelle: '', seite: 0, marken: [], hatText: !!text.trim() }, alle.size && !this.nurName ? fundstelle(text, marken, alle) : {});
+      if (alle.size && !this.nurName && !d.stelle && d.art === 'dokument') d.stelle = ueberSchlagwort(d.zusammenfassung, d.schlagworte, synonyme, falten(d.name + ' ' + d.ordner), alle);
       liste.push(d);
     }
     return erg;

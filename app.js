@@ -319,8 +319,8 @@ async function suchen() {
   if (!geladen) return;
   const nr = ++suchnr, von = datumLesen($('f-von').value, false), bis = datumLesen($('f-bis').value, true);
   $('f-hinweis').classList.toggle('fehler', von === null || bis === null);
-  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: ordnerwahl, ganz: $('f-ganz').checked, von: von || '', bis: bis || '' };
-  const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, filter.ganz, $('f-sortierung').value].filter(Boolean).length;
+  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: ordnerwahl, ganz: $('f-ganz').checked, nurName: $('f-name').checked, von: von || '', bis: bis || '' };
+  const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, filter.ganz, filter.nurName, $('f-sortierung').value].filter(Boolean).length;
   $('f-zahl').textContent = aktiv || '';
   $('b-filter').setAttribute('aria-label', aktiv ? `Filter, ${aktiv} aktiv` : 'Filter');
   $('b-filter').classList.toggle('an', !!aktiv);
@@ -337,8 +337,8 @@ async function suchen() {
 
 function lageText() {
   const e = ergebnis, liste = e[einst.bereich], n = e.zahl[BEREICHE[einst.bereich][0]];
-  if (e.unbekannt.length) return `„${e.unbekannt[0]}“ kommt nirgends vor.` + ($('f-ganz').checked ? ' Im Filter ist „Nur ganze Wörter“ eingeschaltet.' : einst.stufe < 3 ? ' Unter Einstellungen kannst du ähnliche Schreibweisen weiter fassen.' : '');
-  if (!n) return 'Nichts gefunden.';
+  if (e.unbekannt.length) return `„${e.unbekannt[0]}“ kommt ${$('f-name').checked ? 'in keinem Dateinamen' : 'nirgends'} vor.` + ($('f-name').checked ? ' Im Filter ist „Nur im Dateinamen“ eingeschaltet.' : '') + ($('f-ganz').checked ? ' Im Filter ist „Nur ganze Wörter“ eingeschaltet.' : einst.stufe < 3 ? ' Im Filter kannst du ähnliche Schreibweisen weiter fassen.' : '');
+  if (!n) return 'Nichts gefunden.' + ($('f-name').checked ? ' Im Filter ist „Nur im Dateinamen“ eingeschaltet.' : '');
   return [liste.length < n ? `Die ersten ${liste.length} von ${zahl(n)}` : '', e.aehnlich.length ? 'Auch gesucht: ' + e.aehnlich.slice(0, 6).join(', ') + (e.aehnlich.length > 6 ? ' …' : '') : ''].filter(Boolean).join('. ');
 }
 
@@ -768,14 +768,14 @@ $('frage').oninput = () => { $('b-leeren').hidden = !$('frage').value; spaeter()
 $('b-leeren').onclick = () => { $('frage').value = ''; $('b-leeren').hidden = true; $('frage').focus(); spaeter(0); };
 $('frage').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 for (const b in BEREICHE) $('r-' + b).onclick = () => { einst.bereich = b; sichern(); if (ergebnis) { zeigen(); scrollTo(0, 0); } };
-$('b-filter').onclick = () => fensterZeigen('d-filter');
-$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-stufe').value = einst.stufe; $('e-symbol').value = einst.symbol; $('e-feiertage').checked = einst.feiertage; themenZeigen(); $('e-sperre').value = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; abmeldung = 0; platzZeigen(); fensterZeigen('d-mehr'); };
+$('b-filter').onclick = () => { $('f-stufe').value = einst.stufe; fensterZeigen('d-filter'); };
+$('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-symbol').value = einst.symbol; $('e-feiertage').checked = einst.feiertage; themenZeigen(); $('e-sperre').value = einst.sperre; $('e-abmelden').textContent = 'Abmelden und alles hier löschen'; abmeldung = 0; platzZeigen(); fensterZeigen('d-mehr'); };
 for (const d of document.querySelectorAll('dialog')) d.onclick = e => { if (e.target === d) d.close(); };
-for (const id of ['f-person', 'f-sortierung', 'f-ganz']) $(id).onchange = () => spaeter(0);
+for (const id of ['f-person', 'f-sortierung', 'f-ganz', 'f-name']) $(id).onchange = () => spaeter(0);
 for (const id of ['f-absender', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
-$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = false; spaeter(0); };
+$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = $('f-name').checked = false; spaeter(0); };
 $('b-neu').onclick = abgleichen;
-$('e-stufe').onchange = () => { einst.stufe = +$('e-stufe').value; sichern(); spaeter(0); };
+$('f-stufe').onchange = () => { einst.stufe = +$('f-stufe').value; sichern(); spaeter(0); };
 $('e-sperre').onchange = async () => {
   const neu = $('e-sperre').value;
   if (neu === 'gesicht') { $('e-sperre').value = einst.sperre; return gesichtEinrichten(); }
