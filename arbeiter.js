@@ -17,6 +17,10 @@ const befehle = {
     return { ...index.uebersicht(), namen: meta.personen || {}, offen: meta.offen || 0 };
   },
   suchen: ({ anfrage, filter }) => index.suchen(anfrage, filter),
+  start: ({ ordner, heute }) => index.start(ordner, heute),
+  ordner: ({ pfad, alle }) => index.imOrdner(pfad, alle),
+  jahre: () => index.jahre(),
+  jahr: ({ jahr }) => index.imJahr(jahr),
   text: ({ id }) => index.nach.get(id)?.text || '',
   vergessen() { gelesen.clear(); index = null; },
 };

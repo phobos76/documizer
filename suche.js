@@ -256,6 +256,62 @@ export class Index {
     return { anzahl: this.docs.length, personen: sortiert(zaehle(d => d.person)), absender: sortiert(zaehle(d => d.absender)), ordner: this.ordnerliste() };
   }
 
+  // ---- Für die Startseite, die Ordner und die Ansicht nach Datum
+
+  static jahrVon(d) { const j = d.datum.slice(0, 4); return j >= '1900' && j <= '2100' ? j : ''; }
+  static leicht({ text, synonyme, ...d }) { return { ...d, stelle: '', seite: 0, marken: [], hatText: !!text.trim() }; }
+
+  /** Alles nach Datum absteigend, gleiche Tage nach Namen. */
+  geordnet() {
+    return this.reihe ??= [...this.docs].sort((a, b) => (a.tag !== b.tag ? (a.tag < b.tag ? 1 : -1) : a.name.localeCompare(b.name, 'de')));
+  }
+
+  /** Kacheln mit Anzahl und die neuesten Dokumente. Ohne eigene Auswahl schlägt der Index die größten Ordner vor. */
+  start(gewaehlt, heute) {
+    const zahl = new Map(), nah = new Map();
+    for (const d of this.docs) {
+      if (!d.ordner) continue;
+      const t = d.ordner.split('/');
+      t.forEach((_, i) => { const p = t.slice(0, i + 1).join('/'); zahl.set(p, (zahl.get(p) || 0) + 1); });
+      // Jahresordner sagen allein nichts aus, dafür steht dann der Ordner darüber
+      const p = t.length > 1 && !/^\d+$/.test(t[1]) ? t[0] + '/' + t[1] : t[0];
+      if (d.art === 'dokument') nah.set(p, (nah.get(p) || 0) + 1);
+    }
+    const ordner = gewaehlt || [...nah].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de')).slice(0, 4).map(([p]) => p);
+    const doks = this.geordnet().filter(d => d.art === 'dokument');
+    // Ein Datum in der Zukunft ist fast immer ein Lesefehler und soll nicht oben stehen bleiben
+    return { ordner: ordner.filter(p => zahl.has(p)).map(p => ({ pfad: p, zahl: zahl.get(p) })), neueste: [...doks.filter(d => d.tag <= heute), ...doks.filter(d => d.tag > heute)].slice(0, 30).map(Index.leicht) };
+  }
+
+  /** Inhalt eines Ordners: Unterordner mit Anzahl und die Dateien, die direkt darin liegen. */
+  /** alle: auch die Dokumente sämtlicher Unterordner. */
+  imOrdner(pfad, alle = false) {
+    const davor = pfad ? pfad + '/' : '', unter = new Map(), docs = [];
+    let zahl = 0;
+    for (const d of this.geordnet()) {
+      if (d.ordner === pfad) { docs.push(Index.leicht(d)); zahl++; continue; }
+      if (!d.ordner.startsWith(davor)) continue;
+      zahl++;
+      if (alle) docs.push(Index.leicht(d));
+      const [name, kind] = d.ordner.slice(davor.length).split('/');
+      const u = unter.get(name) || { pfad: davor + name, zahl: 0, kinder: new Set() };
+      u.zahl++;
+      if (kind) u.kinder.add(kind);
+      unter.set(name, u);
+    }
+    const nach = (a, b) => a.localeCompare(b, 'de', { numeric: true }), zahlen = [...unter.keys()].every(n => /^\d+$/.test(n));
+    return { zahl, docs, unter: [...unter.values()].sort((a, b) => nach(a.pfad, b.pfad) * (zahlen ? -1 : 1)).map(u => ({ ...u, kinder: [...u.kinder].sort((a, b) => nach(a, b) * (/^\d+$/.test(a) && /^\d+$/.test(b) ? -1 : 1)) })) };
+  }
+
+  /** [[Jahr, Anzahl], …] absteigend, Dokumente ohne Datum unter '' am Ende. */
+  jahre() {
+    const m = new Map();
+    for (const d of this.docs) if (d.art === 'dokument') { const j = Index.jahrVon(d); m.set(j, (m.get(j) || 0) + 1); }
+    return [...m].sort((a, b) => (a[0] < b[0] ? 1 : -1));
+  }
+
+  imJahr(jahr) { return this.geordnet().filter(d => d.art === 'dokument' && Index.jahrVon(d) === jahr).map(Index.leicht); }
+
   /** Alle Ordner samt Unterordnern, jede Ebene nach Namen sortiert. */
   ordnerliste() {
     const alle = new Set();

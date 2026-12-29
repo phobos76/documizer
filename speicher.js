@@ -1,9 +1,12 @@
 // Speicher auf dem iPhone. Suchindex und Dokumente liegen hier nur verschlüsselt.
+// Liegt die App zum Ausprobieren unter einer Adresse mit „-neu“ am Ende, bekommt sie eigene Daten und kommt der bisherigen App nicht in die Quere
+export const PROBE = /-neu\/([^/]*)$/i.test(location.pathname);
+const NAME = PROBE ? 'documizer-neu' : 'documizer';
 let db;
 const warte = r => new Promise((gut, schlecht) => { r.onsuccess = () => gut(r.result); r.onerror = () => schlecht(r.error); });
 
 export async function oeffnen() {
-  const r = indexedDB.open('documizer', 2);
+  const r = indexedDB.open(NAME, 2);
   r.onupgradeneeded = () => { for (const n of ['werte', 'teile', 'dateien', 'ausgang']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
   db = await warte(r);
 }
