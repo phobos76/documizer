@@ -76,14 +76,34 @@ export function zerlegen(anfrage) {
 
 const tagAus = zeit => { const d = new Date(zeit * 1000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
 
+const imArchiv = ordner => /^_archive?(?:\/|$)/i.test(ordner);
+const gewohnt = ordner => (imArchiv(ordner) ? ordner.split('/').slice(1).join('/') : ordner);      // ohne „_Archiv“ davor
+
 export class Index {
   /** zeilen: Einträge, wie Documizer sie ablegt (Reihenfolge der Felder siehe iphone_ablage.py). */
   constructor(zeilen) {
     this.docs = zeilen.map(z => ({ id: z[0], name: z[1], ordner: z[2], groesse: z[3], zeit: z[4], seiten: z[5], text: z[6], person: z[7], datum: z[8], absender: z[9],
-      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', ohne: z[18] || '', tag: z[8] || tagAus(z[4]) }));
+      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', ohne: z[18] || '', tag: z[8] || tagAus(z[4]), archiv: imArchiv(z[2]), wartet: false }));
     this.nach = new Map(this.docs.map(d => [d.id, d]));
     this.aufbauen();
   }
+
+  /** Am Gerät schon Archiviertes, das der PC noch nicht verschoben hat: hier gleich so zeigen. Liefert die davon, die der Index noch am alten Ort führt. */
+  vormerken(ids) {
+    for (const d of this.docs) if (d.wartet) Object.assign(d, { ordner: gewohnt(d.ordner), archiv: false, wartet: false });
+    const wurzel = this.docs.find(d => d.archiv)?.ordner.split('/')[0] || '_Archiv', offen = [];
+    for (const id of ids) {
+      const d = this.nach.get(id);
+      if (!d || d.archiv) continue;
+      offen.push(id);
+      Object.assign(d, { ordner: d.ordner ? `${wurzel}/${d.ordner}` : wurzel, archiv: true, wartet: true });
+    }
+    this.reihe = null;
+    return offen;
+  }
+
+  /** Was im Alltag zu sehen ist: alles außer dem Archiv. */
+  get aktive() { return this.docs.filter(d => !d.archiv); }
 
   aufbauen() {
     this.verzeichnis = new Map();          // Wort -> [Nummer, gewichtete Häufigkeit, Nummer, …]
@@ -184,11 +204,11 @@ export class Index {
     return erg;
   }
 
-  suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', ganz = false, nurName = false, grenze = 400 } = {}) {
-    if (nurName && !this.nurName) return this.nurNamen().suchen(anfrage, { stufe, person, absender, von, bis, ordner, ganz, grenze });
+  suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', ganz = false, nurName = false, archiv = false, grenze = 400 } = {}) {
+    if (nurName && !this.nurName) return this.nurNamen().suchen(anfrage, { stufe, person, absender, von, bis, ordner, ganz, archiv, grenze });
     const abs = falten(absender);
     const passt = d => (!person || (person === '-' ? !d.person : d.person === person)) && (!abs || (d.absender && falten(d.absender).includes(abs)))
-      && (!von || d.tag >= von) && (!bis || d.tag <= bis) && (!ordner || d.ordner === ordner || d.ordner.startsWith(ordner + '/'));
+      && (!von || d.tag >= von) && (!bis || d.tag <= bis) && (!ordner || [d.ordner, gewohnt(d.ordner)].some(o => o === ordner || o.startsWith(ordner + '/')));
     const teile = [], marken = [], aehnlich = [], unbekannt = [], verboten = new Set();
     for (const [w, aus, fest] of zerlegen(anfrage)) {
       if (w.length > 1 || ganz || fest) {
@@ -208,7 +228,7 @@ export class Index {
       teile.push({ genau: gm, alle: [...gm, ...a.map(x => this.einzeln(x))] });
       marken.push(new Set([...g, ...a]));
     }
-    const erg = { dokumente: [], bilder: [], fotos: [], zahl: { dokument: 0, bild: 0, foto: 0 }, aehnlich: [...new Set(aehnlich)], unbekannt };
+    const erg = { dokumente: [], bilder: [], fotos: [], zahl: { dokument: 0, bild: 0, foto: 0 }, archiv: { dokument: 0, bild: 0, foto: 0 }, aehnlich: [...new Set(aehnlich)], unbekannt };
     if (unbekannt.length) return erg;
 
     let nummern;
@@ -240,6 +260,7 @@ export class Index {
     const alle = new Set(marken.flatMap(m => [...m]));
     for (const nr of nummern) {
       const { text, synonyme, ...d } = this.docs[nr];
+      if (d.archiv && !archiv) { erg.archiv[d.art]++; continue; }      // nur zählen, damit die App darauf hinweisen kann
       erg.zahl[d.art]++;
       const liste = erg[{ bild: 'bilder', foto: 'fotos' }[d.art] || 'dokumente'];
       if (liste.length >= grenze) continue;
@@ -263,13 +284,14 @@ export class Index {
 
   /** Alles nach Datum absteigend, gleiche Tage nach Namen. */
   geordnet() {
-    return this.reihe ??= [...this.docs].sort((a, b) => (a.tag !== b.tag ? (a.tag < b.tag ? 1 : -1) : a.name.localeCompare(b.name, 'de')));
+    return this.reihe ??= this.docs.slice().sort((a, b) => (a.tag !== b.tag ? (a.tag < b.tag ? 1 : -1) : a.name.localeCompare(b.name, 'de')));
   }
 
   /** Kacheln mit Anzahl und die neuesten Dokumente. Ohne eigene Auswahl schlägt der Index die größten Ordner vor. */
   start(gewaehlt, heute) {
     const zahl = new Map(), nah = new Map();
-    for (const d of this.docs) {
+    for (const d of this.docs) if (d.archiv && d.ordner) { const t = d.ordner.split('/'); t.forEach((_, i) => { const p = t.slice(0, i + 1).join('/'); zahl.set(p, (zahl.get(p) || 0) + 1); }); }
+    for (const d of this.aktive) {
       if (!d.ordner) continue;
       const t = d.ordner.split('/');
       t.forEach((_, i) => { const p = t.slice(0, i + 1).join('/'); zahl.set(p, (zahl.get(p) || 0) + 1); });
@@ -278,7 +300,7 @@ export class Index {
       if (d.art === 'dokument') nah.set(p, (nah.get(p) || 0) + 1);
     }
     const ordner = gewaehlt || [...nah].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de')).slice(0, 4).map(([p]) => p);
-    const doks = this.geordnet().filter(d => d.art === 'dokument');
+    const doks = this.geordnet().filter(d => d.art === 'dokument' && !d.archiv);
     // Ein Datum in der Zukunft ist fast immer ein Lesefehler und soll nicht oben stehen bleiben
     return { ordner: ordner.filter(p => zahl.has(p)).map(p => ({ pfad: p, zahl: zahl.get(p) })), neueste: [...doks.filter(d => d.tag <= heute), ...doks.filter(d => d.tag > heute)].slice(0, 30).map(Index.leicht) };
   }
@@ -287,8 +309,10 @@ export class Index {
   /** alle: auch die Dokumente sämtlicher Unterordner. */
   imOrdner(pfad, alle = false) {
     const davor = pfad ? pfad + '/' : '', unter = new Map(), docs = [];
+    const drin = imArchiv(pfad), archiv = new Map();      // das Archiv steht für sich, unter „Alle Ordner“ ganz unten
     let zahl = 0;
     for (const d of this.geordnet()) {
+      if (d.archiv && !drin) { if (!pfad) { const o = d.ordner.split('/')[0]; archiv.set(o, (archiv.get(o) || 0) + 1); } continue; }
       if (d.ordner === pfad) { docs.push(Index.leicht(d)); zahl++; continue; }
       if (!d.ordner.startsWith(davor)) continue;
       zahl++;
@@ -300,22 +324,22 @@ export class Index {
       unter.set(name, u);
     }
     const nach = (a, b) => a.localeCompare(b, 'de', { numeric: true }), zahlen = [...unter.keys()].every(n => /^\d+$/.test(n));
-    return { zahl, docs, unter: [...unter.values()].sort((a, b) => nach(a.pfad, b.pfad) * (zahlen ? -1 : 1)).map(u => ({ ...u, kinder: [...u.kinder].sort((a, b) => nach(a, b) * (/^\d+$/.test(a) && /^\d+$/.test(b) ? -1 : 1)) })) };
+    return { zahl, docs, archiv: [...archiv].map(([p, n]) => ({ pfad: p, zahl: n })), unter: [...unter.values()].sort((a, b) => nach(a.pfad, b.pfad) * (zahlen ? -1 : 1)).map(u => ({ ...u, kinder: [...u.kinder].sort((a, b) => nach(a, b) * (/^\d+$/.test(a) && /^\d+$/.test(b) ? -1 : 1)) })) };
   }
 
   /** [[Jahr, Anzahl], …] absteigend, Dokumente ohne Datum unter '' am Ende. */
   jahre() {
     const m = new Map();
-    for (const d of this.docs) if (d.art === 'dokument') { const j = Index.jahrVon(d); m.set(j, (m.get(j) || 0) + 1); }
+    for (const d of this.aktive) if (d.art === 'dokument') { const j = Index.jahrVon(d); m.set(j, (m.get(j) || 0) + 1); }
     return [...m].sort((a, b) => (a[0] < b[0] ? 1 : -1));
   }
 
-  imJahr(jahr) { return this.geordnet().filter(d => d.art === 'dokument' && Index.jahrVon(d) === jahr).map(Index.leicht); }
+  imJahr(jahr) { return this.geordnet().filter(d => d.art === 'dokument' && !d.archiv && Index.jahrVon(d) === jahr).map(Index.leicht); }
 
   /** Alle Ordner samt Unterordnern, jede Ebene nach Namen sortiert. */
   ordnerliste() {
     const alle = new Set();
-    for (const d of this.docs) if (d.ordner) { const t = d.ordner.split('/'); t.forEach((_, i) => alle.add(t.slice(0, i + 1).join('/'))); }
+    for (const d of this.docs) if (gewohnt(d.ordner)) { const t = gewohnt(d.ordner).split('/'); t.forEach((_, i) => alle.add(t.slice(0, i + 1).join('/'))); }
     return [...alle].sort((a, b) => a.localeCompare(b, 'de'));
   }
 }

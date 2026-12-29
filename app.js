@@ -5,7 +5,7 @@ import * as F from './gesicht.js';
 import * as E from './eingang.js';
 import * as J from './feiertage.js';
 import { datumLesen } from './suche.js';
-import { titel, ordnername, oberordner, ordnerzeichen } from './namen.js';
+import { titel, ordnername, oberordner, ordnertext, imArchiv, ordnerzeichen, schreibweisenSetzen } from './namen.js';
 
 const $ = id => document.getElementById(id);
 const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; };
@@ -205,6 +205,9 @@ async function indexLaden() {
   const u = await frage('laden', { schluessel, teile: await L.alle('teile') });
   namen = u.namen;
   ausstehend = u.offen;
+  kannArchivieren = u.archivieren;
+  schreibweisenSetzen(u.schreibweisen);
+  await auftraegePruefen();
   geladen = u.anzahl > 0;
   const wahl = (id, werte, text = x => x) => {
     const alt = $(id).value;
@@ -213,7 +216,7 @@ async function indexLaden() {
   };
   wahl('f-person', [...u.personen, '-'], p => (p === '-' ? 'Ohne Person' : namen[p] || p));
   ordnerliste = u.ordner;
-  ordnerStellen(ordnerliste.includes(ordnerwahl) ? ordnerwahl : '');
+  ordnerStellen(ordnerliste.includes(ordnerwahl) || imArchiv(ordnerwahl) ? ordnerwahl : '');
   $('l-absender').replaceChildren(...u.absender.map(a => el('option', { value: a })));
 }
 
@@ -226,7 +229,7 @@ function ordnerStellen(ordner) {
     const davor = stufen.slice(0, i).join('/'), kinder = ordnerliste.filter(o => (davor ? o.startsWith(davor + '/') : true) && o.split('/').length === i + 1);
     if (!kinder.length) { if (i) break; }
     const s = el('select', { ariaLabel: i ? `Unterordner von ${davor.replaceAll('/', ', ')}` : 'Ordner' }, el('option', { value: davor, textContent: i ? 'Alle darin' : 'Alle' }), ...kinder.map(o => el('option', { value: o, textContent: o.split('/').at(-1) })));
-    s.value = i < stufen.length ? stufen.slice(0, i + 1).join('/') : davor;
+    if (!i && imArchiv(ordner)) { s.append(el('option', { value: ordner, textContent: ordnertext(ordner) })); s.value = ordner; stufen.length = 0; } else s.value = i < stufen.length ? stufen.slice(0, i + 1).join('/') : davor;
     s.onchange = () => { ordnerStellen(s.value); $('f-ordner').querySelectorAll('select')[i]?.focus(); spaeter(0); };
     felder.push(el('label', {}, i ? 'Unterordner ' : 'Ordner ', s));
   }
@@ -263,12 +266,14 @@ async function abgleichen() {
       await L.schreiben('werte', 'tresor', neu);
       tresor = neu;
       schluessel = null;
-      await Promise.all([L.loeschen('werte', 'schluessel'), L.loeschen('werte', 'gesicht'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
+      auftraege = [];                          // die Kennungen der Dokumente gelten mit dem neuen Schlüssel nicht mehr
+      await Promise.all([L.loeschen('werte', 'auftraege'), L.loeschen('werte', 'schluessel'), L.loeschen('werte', 'gesicht'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
       return passwortFragen();
     }
     await L.schreiben('werte', 'tresor', neu);
     tresor = neu;
     ausgangSenden();
+    await auftraegeSenden(true);
     const fern = (await box.liste('/i')).filter(e => /^([0-3][0-9a-f]|meta)\.dok$/.test(e.name)).map(e => ({ name: e.name.slice(0, -4), rev: e.rev }));
     const hier = new Map((await L.alle('teile')).map(t => [t.name, t.rev]));
     const holen = fern.filter(t => hier.get(t.name) !== t.rev), weg = [...hier.keys()].filter(n => !fern.some(t => t.name === n));
@@ -324,8 +329,8 @@ async function suchen(nachOben = true) {
   if (!geladen) return;
   const nr = ++suchnr, von = datumLesen($('f-von').value, false), bis = datumLesen($('f-bis').value, true);
   $('f-hinweis').classList.toggle('fehler', von === null || bis === null);
-  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: ordnerwahl, ganz: $('f-ganz').checked, nurName: $('f-name').checked, von: von || '', bis: bis || '' };
-  const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, filter.ganz, filter.nurName, $('f-sortierung').value].filter(Boolean).length;
+  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: ordnerwahl, ganz: $('f-ganz').checked, nurName: $('f-name').checked, archiv: $('f-archiv').checked || imArchiv(ordnerwahl), von: von || '', bis: bis || '' };
+  const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, filter.ganz, filter.nurName, $('f-archiv').checked, $('f-sortierung').value].filter(Boolean).length;
   $('f-zahl').textContent = aktiv || '';
   $('b-filter').setAttribute('aria-label', aktiv ? `Filter, ${aktiv} aktiv` : 'Filter');
   $('b-filter').classList.toggle('an', !!aktiv);
@@ -348,6 +353,13 @@ function lageText() {
   if (e.unbekannt.length) return `„${e.unbekannt[0]}“ kommt ${$('f-name').checked ? 'in keinem Dateinamen' : 'nirgends'} vor.` + ($('f-name').checked ? ' Im Filter ist „Nur im Dateinamen“ eingeschaltet.' : '') + ($('f-ganz').checked ? ' Im Filter ist „Nur ganze Wörter“ eingeschaltet.' : einst.stufe < 3 ? ' Im Filter kannst du ähnliche Schreibweisen weiter fassen.' : '');
   if (!n) return 'Nichts gefunden.' + ($('f-name').checked ? ' Im Filter ist „Nur im Dateinamen“ eingeschaltet.' : '');
   return [liste.length < n ? `Die ersten ${liste.length} von ${zahl(n)}` : `${zahl(n)} Treffer`, e.aehnlich.length ? 'Auch gesucht: ' + e.aehnlich.slice(0, 6).join(', ') + (e.aehnlich.length > 6 ? ' …' : '') : ''].filter(Boolean).join('. ');
+}
+
+/** „3 weitere Treffer im Archiv zeigen“, nur wenn gerade gesucht oder gefiltert wird. */
+function archivHinweis(m) {
+  const e = ergebnis, hier = e.archiv[BEREICHE[einst.bereich][0]], n = m === 'treffer' && sucht ? hier || (e.zahl[BEREICHE[einst.bereich][0]] ? 0 : e.archiv.dokument + e.archiv.bild + e.archiv.foto) : 0, da = e.zahl[BEREICHE[einst.bereich][0]];
+  $('b-archivtreffer').hidden = !n;
+  $('b-archivtreffer').textContent = `${zahl(n)} ${da ? (n === 1 ? 'weiteren Treffer' : 'weitere Treffer') : 'Treffer'} im Archiv zeigen`;
 }
 
 function markiert(text, marken) {
@@ -389,7 +401,7 @@ const svg = (d, k = '') => { const h = el('span'); h.innerHTML = `<svg viewBox="
 const ZEICHEN = {
   ordner: 'M3 7V5h6l2 2h10v12H3z', schild: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', bank: 'M4 9l8-5 8 5zM6 9v8M10 9v8M14 9v8M18 9v8M4 20h16', auto: 'M5 16v3M19 16v3M4 16h16v-4l-2-1-2-5H8l-2 5-2 1zM7.5 13.5h.1M16.5 13.5h.1',
   hut: 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5', herz: 'M12 20C5 15 3 12 3 8.5 3 4 9 3 12 7c3-4 9-3 9 1.5 0 3.5-2 6.5-9 11.5z', haus: 'M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6', koffer: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', prozent: 'M6 18L18 6M9 7.5a2 2 0 1 1-4 0a2 2 0 0 1 4 0M19 16.5a2 2 0 1 1-4 0a2 2 0 0 1 4 0',
-  flug: 'M21 3L3 11l6 3 3 6zM9 14l5-5', zettel: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', pfeil: 'M9 5l7 7-7 7', stern: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z', weg: 'M7 7l10 10M17 7L7 17',
+  flug: 'M21 3L3 11l6 3 3 6zM9 14l5-5', zettel: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', pfeil: 'M9 5l7 7-7 7', stern: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z', weg: 'M7 7l10 10M17 7L7 17', archiv: 'M3 5h18v4H3zM5 9v11h14V9M10 13h4',
 };
 
 let darin = false;                           // im offenen Ordner auch alles aus den Unterordnern zeigen
@@ -444,6 +456,7 @@ async function zeigen() {
   if (m === 'treffer') { liste = ergebnis[einst.bereich]; bauen = bilder ? bildZeile : d => dokZeile(d, typbild(d.name), infoZeile(d)); }
   else if (m === 'datum') { liste = nachTagen(daten.docs); bauen = tagZeile; }
   else { liste = m === 'start' ? daten.neueste : daten.docs; bauen = d => dokZeile(d, typbild(d.name), m === 'ordner' && darin ? [datumText(d), d.ordner !== pfad && ordnername(d.ordner), d.absender].filter(Boolean).join(' · ') : infoZeile(d, false)); }
+  archivHinweis(m);
   gezeigt = 0;
   lage(m === 'treffer' ? lageText() || (liste.length ? '' : 'Hier gibt es noch nichts.') : m === 'datum' && !jahr && !liste.length ? 'Alle Dokumente haben ein Datum.' : '');
   stapel();
@@ -466,7 +479,7 @@ function offenMarkieren() {
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 /** Absender, Datum und Person. In der Trefferliste steht zusätzlich der Ordner, wenn der Absender fehlt. */
-const infoZeile = (d, person = true) => [datumText(d), d.absender, person && (namen[d.person] || d.person), !d.absender && ordnername(d.ordner || '')].filter(Boolean).join(' · ');
+const infoZeile = (d, person = true) => [d.archiv && 'Archiv', datumText(d), d.absender, person && (namen[d.person] || d.person), !d.absender && !(d.archiv && !d.ordner.includes('/')) && ordnername(d.ordner || '')].filter(Boolean).join(' · ');
 
 function infoKnopf(d) {
   if (!d.zusammenfassung && !OHNE[d.ohne]) return null;
@@ -482,7 +495,8 @@ function dokZeile(d, links, info) {
   if (p) zeile.append(el('p', {}, markiert(p, d.marken)));
   const li = el('li', {}, b), i = infoKnopf(d);
   li.dataset.id = d.id;
-  if (i) { li.className = 'mit-info'; li.append(i); }
+  li.classList.toggle('archiviert', !!d.archiv);
+  if (i) { li.classList.add('mit-info'); li.append(i); }
   return li;
 }
 
@@ -490,8 +504,9 @@ function bildZeile(d) {
   const r = el('div', { className: 'bild', textContent: d.vorschau ? '' : 'Keine Vorschau' }), text = d.beschreibung || titel(d.name, d.absender);
   r.d = d;
   if (d.vorschau) bildSicht.observe(r);
-  const li = el('li', {}, el('button', { onclick: () => oeffnen(d, liste) }, r, el('b', {}, markiert(text, d.marken)), el('small', { textContent: [datumText(d), namen[d.person] || d.person].filter(Boolean).join(' · ') })));
+  const li = el('li', {}, el('button', { onclick: () => oeffnen(d, liste) }, r, el('b', {}, markiert(text, d.marken)), el('small', { textContent: [d.archiv && 'Archiv', datumText(d), namen[d.person] || d.person].filter(Boolean).join(' · ') })));
   li.dataset.id = d.id;
+  li.classList.toggle('archiviert', !!d.archiv);
   return li;
 }
 
@@ -532,7 +547,7 @@ function startKopf({ ordner }) {
   return [el('div', { className: 'zwischen' }, el('h2', { textContent: 'Meine Ordner' }), alle), ...(ordner.length ? [kacheln] : []), ...(tipp ? [el('p', { className: 'tipp', textContent: tipp })] : []), el('div', { className: 'zwischen' }, el('h2', { textContent: 'Neueste' }))];
 }
 
-function ordnerKopf({ zahl: n, unter, docs }) {
+function ordnerKopf({ zahl: n, unter, docs, archiv }) {
   $('o-name').textContent = pfad ? ordnername(pfad) : 'Alle Ordner';
   $('o-davor').textContent = pfad ? oberordner(pfad) || 'Alle Ordner' : '';
   $('o-suchen').hidden = !pfad;
@@ -543,12 +558,13 @@ function ordnerKopf({ zahl: n, unter, docs }) {
   })) : '';
   if (darin && unter.length) return [wahl, el('p', { className: 'tipp', textContent: `${dateien(n)}, auch aus allen Unterordnern. Neueste zuerst.` })];
   const eigene = einst.meineOrdner || vorschlag;
+  const kiste = archiv.map(a => el('li', { className: 'archiv' }, el('button', { onclick: () => ordnerAuf(a.pfad) }, svg(ZEICHEN.archiv), el('span', {}, el('b', { textContent: 'Archiv' }), el('small', { textContent: 'Aufgehoben, aber aus dem Weg' })), el('span', { className: 'zahl', textContent: zahl(a.zahl) }))));
   const zeilen = unter.map(u => {
     const an = !!eigene?.includes(u.pfad), stern = el('button', { className: 'stern', onclick: () => sternen(u.pfad, stern) }, svg(ZEICHEN.stern));
     sternStellen(stern, u.pfad, an);
     return el('li', {}, el('button', { onclick: () => ordnerAuf(u.pfad) }, svg(ZEICHEN[ordnerzeichen(u.pfad)]), el('span', {}, el('b', { textContent: ordnername(u.pfad) }), el('small', { textContent: u.kinder.slice(0, 3).map(ordnername).join(', ') + (u.kinder.length > 3 ? ' …' : '') })), el('span', { className: 'zahl', textContent: zahl(u.zahl) })), stern);
   });
-  return [wahl, el('p', { className: 'tipp', textContent: dateien(n) + (unter.length ? `. Der Stern legt einen Ordner auf die Startseite.` : '') }), ...(zeilen.length ? [el('ul', { className: 'ordner' }, ...zeilen)] : []), ...(zeilen.length && docs.length ? [el('div', { className: 'zwischen' }, el('h2', { textContent: pfad ? `Direkt in ${ordnername(pfad)}` : 'Ohne Ordner' }))] : [])];
+  return [wahl, el('p', { className: 'tipp', textContent: dateien(n) + (unter.length ? `. Der Stern legt einen Ordner auf die Startseite.` : '') }), ...(zeilen.length || kiste.length ? [el('ul', { className: 'ordner' }, ...zeilen, ...kiste)] : []), ...(zeilen.length && docs.length ? [el('div', { className: 'zwischen' }, el('h2', { textContent: pfad ? `Direkt in ${ordnername(pfad)}` : 'Ohne Ordner' }))] : [])];
 }
 function sternStellen(b, p, an) {
   b.setAttribute('aria-pressed', String(an));
@@ -619,6 +635,8 @@ function infoZeigen(d) {
   $('i-ki').hidden = !d.zusammenfassung;
   $('i-worte').textContent = d.schlagworte ? 'Schlagwörter: ' + d.schlagworte : '';
   $('i-datei').textContent = 'Datei: ' + d.name;
+  $('i-archiv').hidden = !archivierbar(d);
+  $('i-archiv').onclick = () => { $('d-info').close(); archivieren(d); };
   $('i-oeffnen').onclick = () => { $('d-info').close(); oeffnen(d); };
   fensterZeigen('d-info');
 }
@@ -658,7 +676,9 @@ function blattFuellen(d) {
   $('b-text').textContent = kurz;
   $('b-ki').hidden = !d.zusammenfassung && !d.beschreibung;
   $('b-worte').replaceChildren(...(d.schlagworte || '').split(',').map(w => w.trim()).filter(Boolean).slice(0, 8).map(w => el('span', { textContent: w })));
-  $('b-pfad').textContent = d.ordner ? d.ordner.replaceAll('/', ' › ') : '';
+  $('b-pfad').textContent = (d.ordner ? ordnertext(d.ordner) : '') + (d.wartet ? ' (wartet auf den PC)' : '');
+  $('b-archiv').hidden = !archivierbar(d);
+  $('b-archiv').onclick = () => archivieren(d);
   $('b-datei').textContent = d.holen ? '' : d.name;
   $('b-ort').hidden = !!d.holen;
   $('a-blatt').hidden = false;
@@ -673,6 +693,7 @@ function blattStellen(zu) {
 /** Dokument öffnen. reihe: die Bilder oder Fotos, zwischen denen das Wischen wechselt. */
 async function oeffnen(d, reihe = null) {
   const eingeklappt = !!reihe && $('a-blatt').classList.contains('zu') && !!blatt;      // beim Wischen so lassen, wie es ist
+  $('meldung').hidden = true;                // sie läge sonst über Titel und Datei
   if (blatt) blatt.aufraeumen.forEach(f => f());
   const b = blatt = { d, reihe, zoom: 1, textzoom: 1, grenzen: [.25, 10], textAn: false, aufraeumen: [] }, inhalt = $('a-inhalt');
   blattFuellen(d);
@@ -1100,7 +1121,7 @@ for (const s of ['ordner', 'datum']) $('s-' + s).onclick = async () => { einst.s
 async function heim() {
   $('d-filter').querySelectorAll('input:not([type=checkbox])').forEach(f => { f.value = ''; });
   $('f-person').value = $('f-sortierung').value = $('frage').value = '';
-  $('f-ganz').checked = $('f-name').checked = false;
+  $('f-ganz').checked = $('f-name').checked = $('f-archiv').checked = false;
   $('b-leeren').hidden = true;
   ordnerStellen('');
   if (blatt) schliessen();
@@ -1119,9 +1140,10 @@ $('b-filter').onclick = () => {
   $('f-stufe').value = einst.stufe; fensterZeigen('d-filter'); };
 $('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-symbol').value = einst.symbol; $('e-feiertage').checked = einst.feiertage; stilZeigen(); $('e-sperre').value = einst.sperre; platzZeigen(); fensterZeigen('d-mehr'); };
 for (const d of document.querySelectorAll('dialog:not(#d-abmelden)')) d.onclick = e => { if (e.target === d) d.close(); };
-for (const id of ['f-person', 'f-sortierung', 'f-ganz', 'f-name']) $(id).onchange = () => spaeter(0);
+for (const id of ['f-person', 'f-sortierung', 'f-ganz', 'f-name', 'f-archiv']) $(id).onchange = () => spaeter(0);
 for (const id of ['f-absender', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
-$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = $('f-name').checked = false; spaeter(0); };
+$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = $('f-name').checked = $('f-archiv').checked = false; spaeter(0); };
+$('b-archivtreffer').onclick = () => { $('f-archiv').checked = true; spaeter(0); };
 $('b-neu').onclick = abgleichen;
 $('f-stufe').onchange = () => { einst.stufe = +$('f-stufe').value; sichern(); spaeter(0); };
 $('e-sperre').onchange = async () => {
@@ -1387,6 +1409,91 @@ $('d-dazu').querySelector('form').onsubmit = async e => {
   }
 };
 
+// ---------------------------------------------------------------- Archivieren
+
+// Verschieben kann nur der PC. Die App legt dafür einen verschlüsselten Auftrag ab und zeigt das Dokument schon jetzt als archiviert.
+// Gemerkt werden nur Kennungen, keine Namen: { name, docs: [[Eintrag, Inhalt]], zeit, gesendet, weg: wann der PC ihn geholt hat }
+let auftraege = [], kannArchivieren = false, meldeuhr, sendeuhr, auftragLaeuft = null;
+const BEDENKZEIT = 6000, NACHLAUF = 30 * 60000;
+const archivierbar = d => kannArchivieren && !d.holen && !d.archiv && !!d.id;
+const auftraegeMerken = () => L.schreiben('werte', 'auftraege', auftraege);
+
+function melden(text, zurueck = null) {
+  clearTimeout(meldeuhr);
+  $('m-text').textContent = text;
+  $('m-zurueck').hidden = !zurueck;
+  $('m-zurueck').onclick = () => { $('meldung').hidden = true; zurueck(); };
+  $('meldung').hidden = false;
+  meldeuhr = setTimeout(() => { $('meldung').hidden = true; }, BEDENKZEIT);
+}
+
+async function archivieren(d) {
+  if (!archivierbar(d)) return;
+  if (!darfAblegen) return melden('Dafür fehlt noch eine Erlaubnis. Tippe unten auf das Plus, dort steht, wie es geht.');
+  if (!schluessel.usages.includes('encrypt')) return melden('Dafür braucht die App einmal dein Passwort. Stelle in den Einstellungen „Mit Passwort“ ein und öffne sie neu.');
+  const a = { name: E.neueKennung(), docs: [[d.id, d.datei || '']], zeit: Date.now(), gesendet: false, weg: 0 };
+  auftraege.push(a);
+  await auftraegeMerken();
+  if (blatt) { if (history.state?.dok) history.back(); else schliessen(); }
+  await neuZeigen();
+  // Erst nach der Bedenkzeit senden, sonst hätte der PC die Datei vielleicht schon verschoben
+  clearTimeout(sendeuhr);
+  sendeuhr = setTimeout(() => auftraegeSenden(), BEDENKZEIT + 300);
+  melden('Archiviert. Documizer am PC verschiebt die Datei.', async () => {
+    auftraege = auftraege.filter(x => x !== a);
+    await auftraegeMerken();
+    try {
+      if (a.gesendet && !await box.entfernen(`/a/${a.name}.dok`)) return melden('Der PC hat die Datei schon verschoben. Hole sie dort in der Suche zurück.');
+    } catch (e) { return melden(e.message); }
+    await neuZeigen();
+  });
+}
+
+/** Nach einer Änderung an den Aufträgen: Listen neu aufbauen, ohne die Stelle zu verlieren. */
+async function neuZeigen() {
+  const y = scrollY;
+  await frage('vormerken', { ids: auftraege.flatMap(a => a.docs.map(([id]) => id)) });
+  await suchen(false);
+  scrollenNach(y);
+}
+
+/** Zu einem neu geladenen Index: Was hat der PC erledigt, was steht noch aus, was ist gescheitert? */
+async function auftraegePruefen() {
+  const offen = new Set(await frage('vormerken', { ids: auftraege.flatMap(a => a.docs.map(([id]) => id)) })), jetzt = Date.now();
+  const bleibt = auftraege.filter(a => a.docs.some(([id]) => offen.has(id)) && !(a.weg && jetzt - a.weg > NACHLAUF)), n = auftraege.filter(a => !bleibt.includes(a) && a.docs.some(([id]) => offen.has(id))).length;
+  if (bleibt.length === auftraege.length) return;
+  auftraege = bleibt;
+  await auftraegeMerken();
+  if (!n) return;
+  await frage('vormerken', { ids: auftraege.flatMap(a => a.docs.map(([id]) => id)) });
+  melden(n === 1 ? 'Ein Dokument ließ sich am PC nicht archivieren. Der Grund steht dort im Protokoll.' : `${zahl(n)} Dokumente ließen sich am PC nicht archivieren. Der Grund steht dort im Protokoll.`);
+}
+
+/** Aufträge ablegen und nachsehen, welche der PC geholt hat. geprueft: Der Schlüssel ist gerade erst verglichen worden. */
+function auftraegeSenden(geprueft = false, sofort = false) {
+  return auftragLaeuft ??= (async () => {
+    if (!auftraege.length || !box || !schluessel) return;
+    if (!geprueft && auftraege.some(a => !a.gesendet) && (await tresorHolen(false)).kennung !== tresor.kennung) { setTimeout(abgleichen); return; }
+    for (const a of [...auftraege]) {
+      if (a.gesendet || !sofort && Date.now() - a.zeit < BEDENKZEIT) continue;
+      await box.ablegen(`/a/${a.name}.dok`, await T.verschliessen(schluessel, 'a/' + a.name, new TextEncoder().encode(JSON.stringify({ art: 'archivieren', dokumente: a.docs }))));
+      if (!auftraege.includes(a)) await box.entfernen(`/a/${a.name}.dok`);      // inzwischen zurückgenommen
+      a.gesendet = true;
+      await auftraegeMerken();
+    }
+    if (!auftraege.some(a => a.gesendet && !a.weg)) return;
+    const da = new Set((await box.liste('/a').catch(e => { if (e instanceof D.Fehlt) return []; throw e; })).map(e => e.name.slice(0, -4)));
+    for (const a of auftraege) if (a.gesendet && !a.weg && !da.has(a.name)) a.weg = Date.now();
+    await auftraegeMerken();
+  })().catch(e => { if (e instanceof D.FehltRecht) { darfAblegen = false; melden('Archivieren geht noch nicht, dafür fehlt eine Erlaubnis. Tippe unten auf das Plus, dort steht, wie es geht.'); } }).finally(() => { auftragLaeuft = null; });
+}
+setInterval(async () => {
+  if (!auftraege.length || document.hidden || !schluessel) return;
+  await auftraegeSenden();
+  if (auftraege.some(a => a.weg)) abgleichen();          // erledigt, der neue Index ist unterwegs
+}, 20000);
+addEventListener('online', () => auftraegeSenden());
+
 // ---------------------------------------------------------------- Speicherplatz
 
 let dort = null;                          // [Bytes, Dokumente, Zeit]
@@ -1407,7 +1514,7 @@ async function platzZeigen() {
 }
 
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { versteckt = Date.now(); return; }
+  if (document.hidden) { versteckt = Date.now(); auftraegeSenden(false, true); return; }
   if (schluessel) schmuecken();
   if (!schluessel || $('d-dazu').open) return;      // nach dem Fotografieren nicht neu laden, sonst wären die Seiten weg
   if (einst.sperre && Date.now() - versteckt > 60000) return location.reload();
@@ -1440,6 +1547,7 @@ async function los() {
   }
   const zugang = await L.lesen('werte', 'dropbox');
   tresor = (await L.lesen('werte', 'tresor')) || null;
+  auftraege = (await L.lesen('werte', 'auftraege')) || [];
   if (zugang?.rechte) darfAblegen = zugang.rechte.includes('files.content.write');
   if (zugang) { box = new D.Dropbox(zugang.appKey, zugang.dauertoken); return weiter(); }
   // iPads geben sich in Safari als Mac aus, haben aber einen Touchscreen

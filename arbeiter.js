@@ -14,13 +14,14 @@ const befehle = {
     }
     meta = gelesen.get('meta')?.inhalt || {};
     index = new Index([...gelesen].filter(([n]) => n !== 'meta').flatMap(([, g]) => g.inhalt));
-    return { ...index.uebersicht(), namen: meta.personen || {}, offen: meta.offen || 0 };
+    return { ...index.uebersicht(), namen: meta.personen || {}, offen: meta.offen || 0, archivieren: !!meta.archiv, schreibweisen: meta.schreibweisen || {} };
   },
   suchen: ({ anfrage, filter }) => index.suchen(anfrage, filter),
   start: ({ ordner, heute }) => index.start(ordner, heute),
   ordner: ({ pfad, alle }) => index.imOrdner(pfad, alle),
   jahre: () => index.jahre(),
   jahr: ({ jahr }) => index.imJahr(jahr),
+  vormerken: ({ ids }) => index?.vormerken(ids) || [],
   text: ({ id }) => index.nach.get(id)?.text || '',
   vergessen() { gelesen.clear(); index = null; },
 };
