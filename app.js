@@ -4,8 +4,8 @@ import * as L from './speicher.js';
 import * as F from './gesicht.js';
 import * as E from './eingang.js';
 import * as J from './feiertage.js';
-import { datumLesen } from './suche.js';
-import { titel, ordnername, oberordner, ordnertext, imArchiv, ordnerzeichen, schreibweisenSetzen } from './namen.js';
+import { datumLesen, typen } from './suche.js';
+import { titel, ordnername, oberordner, ordnertext, imArchiv, ordnerzeichen, schreibweisenSetzen, neuerName } from './namen.js';
 
 const $ = id => document.getElementById(id);
 const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; };
@@ -206,8 +206,12 @@ async function indexLaden() {
   namen = u.namen;
   ausstehend = u.offen;
   kannArchivieren = u.archivieren;
+  kannAendern = u.aendern;
+  mitFristen = u.fristen;
+  korrespondenten = u.korrespondenten.length ? u.korrespondenten : u.absender;
   schreibweisenSetzen(u.schreibweisen);
   await auftraegePruefen();
+  await sterneStellen();
   geladen = u.anzahl > 0;
   const wahl = (id, werte, text = x => x) => {
     const alt = $(id).value;
@@ -266,8 +270,8 @@ async function abgleichen() {
       await L.schreiben('werte', 'tresor', neu);
       tresor = neu;
       schluessel = null;
-      auftraege = [];                          // die Kennungen der Dokumente gelten mit dem neuen Schlüssel nicht mehr
-      await Promise.all([L.loeschen('werte', 'auftraege'), L.loeschen('werte', 'schluessel'), L.loeschen('werte', 'gesicht'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
+      auftraege = []; sterne = [];              // die Kennungen der Dokumente gelten mit dem neuen Schlüssel nicht mehr
+      await Promise.all([L.loeschen('werte', 'auftraege'), L.loeschen('werte', 'sterne'), L.loeschen('werte', 'schluessel'), L.loeschen('werte', 'gesicht'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
       return passwortFragen();
     }
     await L.schreiben('werte', 'tresor', neu);
@@ -338,7 +342,7 @@ async function suchen(nachOben = true) {
   if (nr !== suchnr) return;
   ergebnis = e;
   sucht = !!(text.trim() || aktiv);
-  filterZeigen(filter);
+  filterZeigen(filter, e.typen);
   const s = $('f-sortierung').value, nach = { neu: (a, b) => b.tag.localeCompare(a.tag), alt: (a, b) => a.tag.localeCompare(b.tag), name: (a, b) => a.name.localeCompare(b.name, 'de') }[s];
   if (nach) { for (const b in BEREICHE) e[b].sort(nach); }
   // Gibt es nur in einem anderen Bereich Treffer, gleich dorthin wechseln
@@ -413,11 +417,19 @@ const heute = () => { const d = new Date(); return `${d.getFullYear()}${String(d
 let jahr = null, zeigenr = 0, vorschlag = null;       // vorschlag: Ordner der Startseite, solange nichts Eigenes gewählt ist
 
 /** Kleine Marken unter dem Suchfeld: Ordner und Person, nach denen gerade gefiltert wird. */
-function filterZeigen(f) {
+function filterZeigen(f, arten = []) {
   const marke = (text, weg) => el('button', { type: 'button', ariaLabel: `Filter ${text} entfernen`, onclick: () => { weg(); spaeter(0); } }, el('span', { textContent: text }), svg(ZEICHEN.weg));
-  const l = [f.ordner && marke(ordnername(f.ordner), () => ordnerStellen('')), f.person && marke(f.person === '-' ? 'Ohne Person' : namen[f.person] || f.person, () => { $('f-person').value = ''; })].filter(Boolean);
+  const l = [f.ordner && marke(ordnername(f.ordner), () => ordnerStellen('')), f.person && marke(f.person === '-' ? 'Ohne Person' : namen[f.person] || f.person, () => { $('f-person').value = ''; }),
+    ...arten.map(t => marke((t[0] === '-' ? 'Nicht: ' : 'Typ: ') + t.replace('-', '').toUpperCase(), () => typWeg(t)))].filter(Boolean);
   $('f-marken').replaceChildren(...l);
   $('f-marken').hidden = !l.length;
+}
+
+/** Einen Dateityp aus dem Suchfeld nehmen, alles andere bleibt stehen. */
+function typWeg(typ) {
+  const f = $('frage');
+  f.value = f.value.replace(/(?<!\S)-?"[^"]*"?|\S+/g, s => { const { mit, ohne } = typen(s); return (typ[0] === '-' ? ohne.has(typ.slice(1)) : mit.has(typ)) ? '' : s; }).replace(/\s+/g, ' ').trim();
+  $('b-leeren').hidden = !f.value;
 }
 
 async function zeigen() {
@@ -434,6 +446,7 @@ async function zeigen() {
     if (jahr !== '' && !da.includes(jahr)) jahr = da.find(j => j && j <= heute().slice(0, 4)) ?? da[0] ?? '';
     daten = { jahre, docs: await frage('jahr', { jahr }) };
   }
+  const dabei = m === 'start' ? await sterneZeigen() : [], fristen = m === 'start' || m === 'datum' ? await fristenZeigen() : [];
   if (nr !== zeigenr) return;
   for (const [b, [k]] of Object.entries(BEREICHE)) {
     $('r-' + b).querySelector('small').textContent = zahl(ergebnis.zahl[k]);
@@ -452,7 +465,7 @@ async function zeigen() {
   bildadressen = [];
   $('treffer').className = bilder ? 'bilder' : 'dokumente';
   $('treffer').replaceChildren();
-  $('vorne').replaceChildren(...(m === 'start' ? startKopf(daten) : m === 'ordner' ? ordnerKopf(daten) : m === 'datum' ? jahrKopf(daten.jahre) : []));
+  $('vorne').replaceChildren(...(m === 'start' ? [...fristen, ...dabei, ...startKopf(daten)] : m === 'ordner' ? ordnerKopf(daten) : m === 'datum' ? [...fristen, ...jahrKopf(daten.jahre)] : []));
   if (m === 'treffer') { liste = ergebnis[einst.bereich]; bauen = bilder ? bildZeile : d => dokZeile(d, typbild(d.name), infoZeile(d)); }
   else if (m === 'datum') { liste = nachTagen(daten.docs); bauen = tagZeile; }
   else { liste = m === 'start' ? daten.neueste : daten.docs; bauen = d => dokZeile(d, typbild(d.name), m === 'ordner' && darin ? [datumText(d), d.ordner !== pfad && ordnername(d.ordner), d.absender].filter(Boolean).join(' · ') : infoZeile(d, false)); }
@@ -646,7 +659,7 @@ async function dateiHolen(name, fortschritt) {
   const hier = await L.lesen('dateien', name).catch(() => null);
   const daten = hier ? hier.daten : await box.datei(`/${name}.dok`, fortschritt);
   const klar = await T.datei(schluessel, name, daten);
-  if (!hier) L.dateiMerken(name, daten);
+  if (!hier) L.dateiMerken(name, daten, immer());
   return klar;
 }
 
@@ -677,6 +690,11 @@ function blattFuellen(d) {
   $('b-ki').hidden = !d.zusammenfassung && !d.beschreibung;
   $('b-worte').replaceChildren(...(d.schlagworte || '').split(',').map(w => w.trim()).filter(Boolean).slice(0, 8).map(w => el('span', { textContent: w })));
   $('b-pfad').textContent = (d.ordner ? ordnertext(d.ordner) : '') + (d.wartet ? ' (wartet auf den PC)' : '');
+  $('b-tun').hidden = !!d.holen;
+  $('b-stern').onclick = () => dokSternen(d);
+  dokSternStellen(d);
+  $('b-aendern').hidden = !aenderbar(d);
+  $('b-aendern').onclick = () => aendernFragen(d);
   $('b-archiv').hidden = !archivierbar(d);
   $('b-archiv').onclick = () => archivieren(d);
   $('b-datei').textContent = d.holen ? '' : d.name;
@@ -722,6 +740,7 @@ async function oeffnen(d, reihe = null) {
     const daten = await (d.holen || (f => dateiHolen('d/' + d.datei, f)))(n => { if (blatt === b) warten.textContent = `Wird geladen, ${zahl(Math.round(n / 1024))} KB …`; });
     if (blatt !== b) return;
     const endung = d.name.split('.').pop().toLowerCase(), typ = ARTEN[endung] || 'application/octet-stream';
+    sternGeladen(d);
     b.datei = new File([daten], d.name, { type: typ });
     $('a-teilen').disabled = false;
     if (endung === 'pdf') await pdfZeigen(b, daten);
@@ -1184,7 +1203,27 @@ $('d-gesicht').querySelector('form').onsubmit = async e => {
     $('g-passwort').value = '';
   }
 };
-$('e-puffer').onclick = async () => { await L.leeren('dateien'); platzZeigen(); $('e-puffer').textContent = 'Entfernt'; setTimeout(() => { $('e-puffer').textContent = 'Geöffnete Dokumente vom Gerät entfernen'; }, 1500); };
+$('e-puffer').onclick = async () => {
+  const bleibt = immer();
+  for (const d of await L.alle('dateien')) if (!bleibt.has(d.name)) await L.loeschen('dateien', d.name);
+  platzZeigen();
+  $('e-puffer').textContent = 'Entfernt';
+  setTimeout(() => { $('e-puffer').textContent = 'Geöffnete Dokumente entfernen'; }, 1500);
+};
+$('e-alles').onclick = async () => {
+  const n = (await L.alle('dateien')).filter(d => d.name.startsWith('d/')).length;
+  $('x-text').textContent = n === 1 ? 'Auf diesem Gerät liegt 1 Dokument.' : `Auf diesem Gerät liegen ${zahl(n)} Dokumente.`;
+  fensterZeigen('d-raus');
+};
+$('x-zu').onclick = () => $('d-raus').close();
+$('x-los').onclick = async () => {
+  for (const s of sterne) s.ruht = true;       // erst beim Antippen neu laden
+  await sterneMerken();
+  await L.leeren('dateien');
+  $('d-raus').close();
+  platzZeigen();
+  if (ergebnis) zeigen();
+};
 $('e-abmelden').onclick = async () => {
   const n = (await L.alle('ausgang')).filter(x => x.daten).length;
   $('ab-verlust').hidden = !n;
@@ -1409,14 +1448,82 @@ $('d-dazu').querySelector('form').onsubmit = async e => {
   }
 };
 
-// ---------------------------------------------------------------- Archivieren
+// ---------------------------------------------------------------- Immer dabei
 
-// Verschieben kann nur der PC. Die App legt dafür einen verschlüsselten Auftrag ab und zeigt das Dokument schon jetzt als archiviert.
-// Gemerkt werden nur Kennungen, keine Namen: { name, docs: [[Eintrag, Inhalt]], zeit, gesendet, weg: wann der PC ihn geholt hat }
-let auftraege = [], kannArchivieren = false, meldeuhr, sendeuhr, auftragLaeuft = null;
+// Dokumente mit Stern liegen fest auf dem Gerät. Gemerkt werden nur Kennungen: { id: Eintrag, datei: Inhalt, ruht: erst beim Antippen laden }
+let sterne = [], sterndoks = [], holtSterne = false, alleSterne = false;
+const immer = () => new Set(sterne.filter(s => s.datei).map(s => 'd/' + s.datei));
+const sterneMerken = () => L.schreiben('werte', 'sterne', sterne.map(({ id, datei, ruht }) => ({ id, datei, ruht: !!ruht })));
+const sternVon = d => sterne.find(s => s.id === d.id || (s.datei && s.datei === d.datei));
+
+/** Zu einem neu geladenen Index: Kennungen nachführen, wenn der PC etwas umbenannt oder verschoben hat. */
+async function sterneStellen() {
+  if (!sterne.length) { sterndoks = []; return; }
+  const alt = JSON.stringify(sterne), l = await frage('sterne', { liste: sterne });
+  sterne = l.map(([s], i) => ({ ...sterne[i], ...s }));
+  sterndoks = l.map(([, d]) => d).filter(Boolean);
+  if (JSON.stringify(sterne) !== alt) await sterneMerken();
+  sterneHolen();
+}
+
+function dokSternStellen(d) { $('b-stern').setAttribute('aria-pressed', String(!!sternVon(d))); }
+async function dokSternen(d) {
+  const s = sternVon(d);
+  if (s) sterne = sterne.filter(x => x !== s); else sterne.push({ id: d.id, datei: d.datei || '', ruht: false });
+  dokSternStellen(d);
+  await sterneMerken();
+  await sterneStellen();
+  if (modus() === 'start' && !sucht) { const y = scrollY; await zeigen(); scrollenNach(y); }
+  melden(s ? 'Nicht mehr immer dabei. Am PC ändert sich nichts.' : d.datei ? 'Immer dabei: Das Dokument bleibt auf diesem Gerät und steht oben auf der Startseite.' : 'Steht jetzt oben auf der Startseite. Öffnen lässt es sich, sobald der PC es abgelegt hat.');
+}
+
+/** Was fehlt, nacheinander im Hintergrund laden. Ohne Internet beim nächsten Mal. */
+async function sterneHolen() {
+  if (holtSterne || !box || !schluessel) return;
+  holtSterne = true;
+  let neu = false;
+  try {
+    for (const s of [...sterne]) {
+      if (s.ruht || !s.datei || await L.lesen('dateien', 'd/' + s.datei).catch(() => null)) continue;
+      const daten = await box.datei(`/d/${s.datei}.dok`).catch(e => { if (e instanceof D.Fehlt) return null; throw e; });
+      if (daten && sterne.some(x => x.datei === s.datei && !x.ruht)) { await L.dateiMerken('d/' + s.datei, daten, immer()); neu = true; }
+    }
+  } catch { /* kein Internet oder kein Platz */ } finally { holtSterne = false; }
+  if (neu && ergebnis && !blatt && modus() === 'start') { const y = scrollY; await zeigen(); scrollenNach(y); }
+}
+addEventListener('online', () => sterneHolen());
+
+/** Nach dem Öffnen liegt es wieder auf dem Gerät und bleibt dort. */
+async function sternGeladen(d) {
+  const s = !d.holen && sternVon(d);
+  if (s?.ruht) { s.ruht = false; await sterneMerken(); }
+}
+
+async function sterneZeigen() {
+  if (!sterndoks.length) return [];
+  const da = new Set((await L.namen('dateien')).filter(n => n.startsWith('d/'))), viele = sterndoks.length > 6 && !alleSterne, kopf = [el('h2', { textContent: 'Immer dabei' })];
+  if (sterndoks.length > 6) kopf.push(el('button', { className: 'mehr', onclick: async () => { alleSterne = !alleSterne; await zeigen(); } }, alleSterne ? 'Weniger' : `Alle ${zahl(sterndoks.length)}`, svg(ZEICHEN.pfeil)));
+  return [el('div', { className: 'zwischen' }, ...kopf), el('ul', { id: 'dabei' }, ...(viele ? sterndoks.slice(0, 6) : sterndoks).map(d => {
+    const hier = da.has('d/' + d.datei), b = el('button', { onclick: () => oeffnen(d) }, typbild(d.name), el('div', {}, el('b', { textContent: titel(d.name, d.absender) }), el('small', { textContent: [datumText(d), d.absender, namen[d.person] || d.person].filter(Boolean).join(' · ') })));
+    if (hier) { const h = svg('M5 12.500l4.500 4.500L19 7.500', 'da'); h.removeAttribute('aria-hidden'); h.setAttribute('role', 'img'); h.setAttribute('aria-label', 'auf dem Gerät'); b.append(h); }
+    return el('li', {}, b);
+  }))];
+}
+
+// ---------------------------------------------------------------- Archivieren und Berichtigen
+
+// Verschieben und umbenennen kann nur der PC. Die App legt dafür einen verschlüsselten Auftrag ab und zeigt das Dokument schon jetzt so.
+// Gemerkt werden nur Kennungen: { art, name, docs: [[Eintrag, Inhalt]], zeit, gesendet, weg: wann der PC ihn geholt hat, paket: der verschlüsselte Auftrag }.
+// Was berichtigt wurde und um welche Frist es geht, steht nur im verschlüsselten Paket. neu und plan gibt es entschlüsselt nur im Arbeitsspeicher.
+let auftraege = [], kannArchivieren = false, kannAendern = false, korrespondenten = [], meldeuhr, sendeuhr, auftragLaeuft = null;
 const BEDENKZEIT = 6000, NACHLAUF = 30 * 60000;
 const archivierbar = d => kannArchivieren && !d.holen && !d.archiv && !!d.id;
-const auftraegeMerken = () => L.schreiben('werte', 'auftraege', auftraege);
+const aenderbar = d => kannAendern && !d.holen && !!d.id;
+const auftraegeMerken = () => L.schreiben('werte', 'auftraege', auftraege.map(({ neu, ...a }) => a));
+const vorgemerkt = async () => {
+  for (const a of auftraege) if (a.art !== 'archivieren' && !a.neu) a.neu = JSON.parse(new TextDecoder().decode(await T.datei(schluessel, 'a/' + a.name, a.paket))).app;
+  return auftraege.filter(a => a.art !== 'frist').flatMap(a => a.docs.map(([id]) => ({ id, neu: a.neu })));
+};
 
 function melden(text, zurueck = null) {
   clearTimeout(meldeuhr);
@@ -1427,46 +1534,108 @@ function melden(text, zurueck = null) {
   meldeuhr = setTimeout(() => { $('meldung').hidden = true; }, BEDENKZEIT);
 }
 
-async function archivieren(d) {
-  if (!archivierbar(d)) return;
-  if (!darfAblegen) return melden('Dafür fehlt noch eine Erlaubnis. Tippe unten auf das Plus, dort steht, wie es geht.');
-  if (!schluessel.usages.includes('encrypt')) return melden('Dafür braucht die App einmal dein Passwort. Stelle in den Einstellungen „Mit Passwort“ ein und öffne sie neu.');
-  const a = { name: E.neueKennung(), docs: [[d.id, d.datei || '']], zeit: Date.now(), gesendet: false, weg: 0 };
+/** Fehlt etwas, damit die App dem PC Aufträge geben kann? */
+function auftragGesperrt() {
+  if (!darfAblegen) melden('Dafür fehlt noch eine Erlaubnis. Tippe unten auf das Plus, dort steht, wie es geht.');
+  else if (!schluessel.usages.includes('encrypt')) melden('Dafür braucht die App einmal dein Passwort. Stelle in den Einstellungen „Mit Passwort“ ein und öffne sie neu.');
+  else return false;
+  return true;
+}
+
+/** Auftrag merken, gleich zeigen und nach der Bedenkzeit senden. inhalt: was der PC bekommt, neu: was die App bis dahin zeigt. */
+async function auftragGeben(d, art, inhalt, neu, text, zuspaet) {
+  const name = E.neueKennung(), docs = [[d.id, d.datei || '']];
+  const a = { art, name, docs, zeit: Date.now(), gesendet: false, weg: 0, neu };
+  a.paket = await T.verschliessen(schluessel, 'a/' + name, new TextEncoder().encode(JSON.stringify({ art, dokumente: docs, ...inhalt, ...(neu ? { app: neu } : {}) })));
   auftraege.push(a);
   await auftraegeMerken();
-  if (blatt) { if (history.state?.dok) history.back(); else schliessen(); }
   await neuZeigen();
-  // Erst nach der Bedenkzeit senden, sonst hätte der PC die Datei vielleicht schon verschoben
+  // Erst nach der Bedenkzeit senden, sonst hätte der PC die Datei vielleicht schon angefasst
   clearTimeout(sendeuhr);
   sendeuhr = setTimeout(() => auftraegeSenden(), BEDENKZEIT + 300);
-  melden('Archiviert. Documizer am PC verschiebt die Datei.', async () => {
+  melden(text, async () => {
     auftraege = auftraege.filter(x => x !== a);
     await auftraegeMerken();
     try {
-      if (a.gesendet && !await box.entfernen(`/a/${a.name}.dok`)) return melden('Der PC hat die Datei schon verschoben. Hole sie dort in der Suche zurück.');
+      if (a.gesendet && !await box.entfernen(`/a/${a.name}.dok`)) return melden(zuspaet);
     } catch (e) { return melden(e.message); }
     await neuZeigen();
+    if (neu && blatt && blatt.d.id === d.id) { Object.assign(blatt.d, d); blattFuellen(blatt.d); }
   });
+}
+
+async function archivieren(d) {
+  if (!archivierbar(d) || auftragGesperrt()) return;
+  if (blatt) { if (history.state?.dok) history.back(); else schliessen(); }
+  await auftragGeben(d, 'archivieren', {}, null, 'Archiviert. Documizer am PC verschiebt die Datei.', 'Der PC hat die Datei schon verschoben. Hole sie dort in der Suche zurück.');
+}
+
+/** Fenster zum Berichtigen, vorbelegt mit dem, was erkannt wurde. */
+function aendernFragen(d) {
+  if (!aenderbar(d) || auftragGesperrt()) return;
+  const [j, m, t] = [d.datum.slice(0, 4), d.datum.slice(4, 6), d.datum.slice(6)];
+  $('l-korrespondenten').replaceChildren(...korrespondenten.map(k => el('option', { value: k })));
+  $('k-person').replaceChildren(el('option', { value: '', textContent: 'Keine' }), ...[...new Set([...Object.keys(namen), ...(d.person ? [d.person] : [])])].map(k => el('option', { value: k, textContent: namen[k] || k })));
+  $('k-absender').value = d.absender;
+  $('k-datum').value = d.datum ? [t !== '00' && +t, m !== '00' && +m, j].filter(Boolean).join('.') : '';
+  $('k-person').value = d.person;
+  const lesen = () => {
+    const k = $('k-absender').value.trim(), absender = k && korrespondenten.find(x => x.localeCompare(k, 'de', { sensitivity: 'base' }) === 0), datum = datumLesen($('k-datum').value, false);
+    const fehler = absender === undefined ? `„${k}“ kennt Documizer noch nicht. Wähle einen aus der Liste oder lege ihn am PC an.` : datum === null || (datum && !(datum >= '1900' && datum < '2100')) ? 'Das Datum passt nicht. Möglich sind 2026, 3.2026 oder 1.3.2026.' : !datum && d.datum ? 'Ein Datum lässt sich hier ersetzen, aber nicht entfernen.' : '';
+    const neu = { absender: absender || '', datum: datum || '', person: $('k-person').value }, was = {};
+    if (neu.absender !== d.absender) was.korrespondent = neu.absender;
+    if (neu.datum !== d.datum) was.datum = neu.datum;
+    if (neu.person !== d.person) was.person = neu.person;
+    return { fehler, was, neu: { ...neu, name: neuerName(d, neu) } };
+  };
+  const stand = () => {
+    const { fehler, was, neu } = lesen(), etwas = Object.keys(was).length > 0;
+    $('k-fehler').textContent = etwas || fehler.startsWith('Das') ? fehler : '';
+    $('k-name').textContent = etwas && !fehler ? 'Neuer Name: ' + neu.name : 'Datei: ' + d.name;
+    $('k-los').disabled = !etwas || !!fehler;
+  };
+  $('k-absender').oninput = $('k-datum').oninput = $('k-person').onchange = stand;
+  $('d-aendern').querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    const { fehler, was, neu } = lesen();
+    if (fehler || !Object.keys(was).length) return;
+    $('d-aendern').close();
+    aendern(d, was, neu).catch(x => melden(x.message));
+  };
+  stand();
+  fensterZeigen('d-aendern');
+}
+$('k-zu').onclick = () => $('d-aendern').close();
+
+async function aendern(d, was, neu) {
+  const alt = { ...d };
+  await auftragGeben(alt, 'aendern', was, neu, 'Berichtigt. Documizer am PC benennt die Datei um.', 'Der PC hat die Datei schon umbenannt. Dort lässt es sich in der Suche rückgängig machen.');
+  if (blatt && blatt.d.id === d.id) { Object.assign(blatt.d, neu, { wartet: true }); blattFuellen(blatt.d); }
 }
 
 /** Nach einer Änderung an den Aufträgen: Listen neu aufbauen, ohne die Stelle zu verlieren. */
 async function neuZeigen() {
   const y = scrollY;
-  await frage('vormerken', { ids: auftraege.flatMap(a => a.docs.map(([id]) => id)) });
+  await frage('vormerken', { liste: await vorgemerkt() });
+  await sterneStellen();
   await suchen(false);
   scrollenNach(y);
 }
 
 /** Zu einem neu geladenen Index: Was hat der PC erledigt, was steht noch aus, was ist gescheitert? */
 async function auftraegePruefen() {
-  const offen = new Set(await frage('vormerken', { ids: auftraege.flatMap(a => a.docs.map(([id]) => id)) })), jetzt = Date.now();
-  const bleibt = auftraege.filter(a => a.docs.some(([id]) => offen.has(id)) && !(a.weg && jetzt - a.weg > NACHLAUF)), n = auftraege.filter(a => !bleibt.includes(a) && a.docs.some(([id]) => offen.has(id))).length;
+  const offen = new Set(await frage('vormerken', { liste: await vorgemerkt() })), jetzt = Date.now(), termine = auftraege.some(a => a.art === 'frist') ? await frage('fristen') : [];
+  // Eine Frist steht noch aus, solange der Index sie anders führt als gewählt
+  const steht = a => (a.art === 'frist' ? termine.some(f => istFrist(a, f) && !(a.neu.stand === 'fest' && f.fest)) : a.docs.some(([id]) => offen.has(id)));
+  const bleibt = auftraege.filter(a => steht(a) && !(a.weg && jetzt - a.weg > NACHLAUF)), weg = auftraege.filter(a => !bleibt.includes(a) && steht(a)), n = weg.length;
   if (bleibt.length === auftraege.length) return;
   auftraege = bleibt;
   await auftraegeMerken();
   if (!n) return;
-  await frage('vormerken', { ids: auftraege.flatMap(a => a.docs.map(([id]) => id)) });
-  melden(n === 1 ? 'Ein Dokument ließ sich am PC nicht archivieren. Der Grund steht dort im Protokoll.' : `${zahl(n)} Dokumente ließen sich am PC nicht archivieren. Der Grund steht dort im Protokoll.`);
+  await frage('vormerken', { liste: await vorgemerkt() });
+  if (weg.every(a => a.art === 'frist')) return melden(n === 1 ? 'Eine Frist ließ sich am PC nicht ändern. Der Grund steht dort im Protokoll.' : `${zahl(n)} Fristen ließen sich am PC nicht ändern. Der Grund steht dort im Protokoll.`);
+  const tun = weg.some(a => a.art === 'frist') ? 'bearbeiten' : weg.every(a => a.art === 'aendern') ? 'umbenennen' : weg.some(a => a.art === 'aendern') ? 'archivieren oder umbenennen' : 'archivieren';
+  melden(n === 1 ? `Ein Dokument ließ sich am PC nicht ${tun}. Der Grund steht dort im Protokoll.` : `${zahl(n)} Dokumente ließen sich am PC nicht ${tun}. Der Grund steht dort im Protokoll.`);
 }
 
 /** Aufträge ablegen und nachsehen, welche der PC geholt hat. geprueft: Der Schlüssel ist gerade erst verglichen worden. */
@@ -1476,7 +1645,7 @@ function auftraegeSenden(geprueft = false, sofort = false) {
     if (!geprueft && auftraege.some(a => !a.gesendet) && (await tresorHolen(false)).kennung !== tresor.kennung) { setTimeout(abgleichen); return; }
     for (const a of [...auftraege]) {
       if (a.gesendet || !sofort && Date.now() - a.zeit < BEDENKZEIT) continue;
-      await box.ablegen(`/a/${a.name}.dok`, await T.verschliessen(schluessel, 'a/' + a.name, new TextEncoder().encode(JSON.stringify({ art: 'archivieren', dokumente: a.docs }))));
+      await box.ablegen(`/a/${a.name}.dok`, a.paket || await T.verschliessen(schluessel, 'a/' + a.name, new TextEncoder().encode(JSON.stringify({ art: 'archivieren', dokumente: a.docs }))));
       if (!auftraege.includes(a)) await box.entfernen(`/a/${a.name}.dok`);      // inzwischen zurückgenommen
       a.gesendet = true;
       await auftraegeMerken();
@@ -1485,7 +1654,7 @@ function auftraegeSenden(geprueft = false, sofort = false) {
     const da = new Set((await box.liste('/a').catch(e => { if (e instanceof D.Fehlt) return []; throw e; })).map(e => e.name.slice(0, -4)));
     for (const a of auftraege) if (a.gesendet && !a.weg && !da.has(a.name)) a.weg = Date.now();
     await auftraegeMerken();
-  })().catch(e => { if (e instanceof D.FehltRecht) { darfAblegen = false; melden('Archivieren geht noch nicht, dafür fehlt eine Erlaubnis. Tippe unten auf das Plus, dort steht, wie es geht.'); } }).finally(() => { auftragLaeuft = null; });
+  })().catch(e => { if (e instanceof D.FehltRecht) { darfAblegen = false; melden('Aufträge an den PC gehen noch nicht, dafür fehlt eine Erlaubnis. Tippe unten auf das Plus, dort steht, wie es geht.'); } }).finally(() => { auftragLaeuft = null; });
 }
 setInterval(async () => {
   if (!auftraege.length || document.hidden || !schluessel) return;
@@ -1494,13 +1663,92 @@ setInterval(async () => {
 }, 20000);
 addEventListener('online', () => auftraegeSenden());
 
+// ---------------------------------------------------------------- Fristen
+
+const FRISTARTEN = { zahlung: 'Zahlung', kuendigung: 'Kündigen bis', widerspruch: 'Widerspruch bis', ablauf: 'Läuft ab', termin: 'Termin', abgabe: 'Einreichen bis', sonstige: 'Frist' };
+const FRISTTAGE = 30;
+let mitFristen = false, alleFristen = false;
+const istFrist = (a, f) => a.docs[0][0] === f.d.id && a.neu.datum === f.tag && a.neu.fristart === f.art;
+const alsTag = t => new Date(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6));
+const tageBis = t => { const h = new Date(); return Math.round((alsTag(t) - new Date(h.getFullYear(), h.getMonth(), h.getDate())) / 864e5); };
+const wannText = n => (n === 0 ? 'heute' : n === 1 ? 'morgen' : n === -1 ? 'gestern' : n > 0 ? `in ${n} Tagen` : `vor ${-n} Tagen`);
+const fristName = f => (FRISTARTEN[f.art] || 'Frist') + (f.text ? ': ' + f.text : '');
+
+/** Offene Fristen der letzten und kommenden 30 Tage, ohne das, was hier schon erledigt oder verworfen wurde. Zuerst, was noch kommt. */
+async function fristenHolen() {
+  if (!mitFristen) return [];
+  await vorgemerkt();                      // entschlüsselt, was noch unterwegs ist
+  const l = (await frage('fristen')).map(f => ({ ...f, n: tageBis(f.tag) })).filter(f => Math.abs(f.n) <= FRISTTAGE).flatMap(f => {
+    const a = auftraege.findLast(x => x.art === 'frist' && istFrist(x, f));
+    return !a ? [f] : a.neu.stand === 'fest' ? [{ ...f, fest: true }] : [];
+  });
+  return [...l.filter(f => f.n >= 0).sort((a, b) => a.n - b.n), ...l.filter(f => f.n < 0).sort((a, b) => b.n - a.n)];
+}
+
+async function fristenZeigen() {
+  const l = await fristenHolen(), viele = l.length > 4 && !alleFristen, kopf = [el('h2', { textContent: 'Fristen' })];
+  if (!l.length) return [];
+  if (l.length > 4) kopf.push(el('button', { className: 'mehr', onclick: async () => { alleFristen = !alleFristen; await zeigen(); } }, alleFristen ? 'Weniger' : `Alle ${zahl(l.length)}`, svg(ZEICHEN.pfeil)));
+  return [el('div', { className: 'zwischen' }, ...kopf), el('ul', { id: 'fristen' }, ...(viele ? l.slice(0, 4) : l).map(f => {
+    const b = el('button', { onclick: () => fristOeffnen(f) }, el('span', { className: 'tag' }, String(+f.tag.slice(6)), el('small', { textContent: MONATE[+f.tag.slice(4, 6) - 1].slice(0, 3) })),
+      el('div', {}, el('b', { textContent: fristName(f) }), el('small', { textContent: [wannText(f.n), !f.fest && 'bitte prüfen', f.d.absender || titel(f.d.name, f.d.absender)].filter(Boolean).join(' · ') })));
+    if (f.fest) { const h = svg('M5 12.500l4.500 4.500L19 7.500'); h.removeAttribute('aria-hidden'); h.setAttribute('role', 'img'); h.setAttribute('aria-label', 'bestätigt'); b.append(h); }
+    return el('li', { className: f.n < 0 ? 'vorbei' : '' }, b);
+  }))];
+}
+
+function fristOeffnen(f) {
+  $('t-was').textContent = fristName(f);
+  $('t-wann').textContent = `${alsTag(f.tag).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${wannText(f.n)}`;
+  $('t-dok').textContent = [titel(f.d.name, f.d.absender), f.d.absender].filter(Boolean).join(' · ');
+  $('t-beleg').textContent = f.beleg ? `Steht im Dokument: „${f.beleg}“` : '';
+  $('t-ki').hidden = $('t-pruefen').hidden = f.fest;
+  const zu = () => $('d-frist').close();
+  const setzen = (stand, text) => () => {
+    if (auftragGesperrt()) return zu();
+    zu();
+    auftragGeben(f.d, 'frist', { datum: f.tag, fristart: f.art, stand }, { datum: f.tag, fristart: f.art, stand }, text, 'Der PC hat es schon übernommen. Dort kannst du die Frist in der Suche wieder eintragen.').catch(x => melden(x.message));
+  };
+  $('t-oeffnen').onclick = () => { zu(); oeffnen(f.d); };
+  $('t-kalender').onclick = () => inKalender(f).catch(x => melden(x.message));
+  $('t-fest').onclick = setzen('fest', 'Bestätigt.');
+  $('t-falsch').onclick = setzen('falsch', 'Verworfen. Der Vorschlag kommt nicht wieder.');
+  $('t-erledigt').onclick = setzen('erledigt', 'Erledigt.');
+  $('t-zu').onclick = zu;
+  fensterZeigen('d-frist');
+}
+
+/** Ganztägiger Eintrag mit Erinnerung am Tag davor um 9 Uhr, beim Kündigen zusätzlich eine Woche vorher. Zeilen höchstens 75 Bytes lang, wie es das Format verlangt. */
+function kalenderdatei(f) {
+  const sicher = t => t.replace(/([\\;,])/g, '\\$1').replace(/\r?\n/g, '\\n'), zwei = n => String(n).padStart(2, '0');
+  const danach = alsTag(f.tag); danach.setDate(danach.getDate() + 1);
+  const ende = `${danach.getFullYear()}${zwei(danach.getMonth() + 1)}${zwei(danach.getDate())}`, wecker = t => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + sicher(fristName(f)), 'TRIGGER:' + t, 'END:VALARM'];
+  const zeilen = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Documizer//Documizer iOS//DE', 'BEGIN:VEVENT', `UID:${f.d.id}-${f.tag}-${f.art}@documizer`, 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
+    'DTSTART;VALUE=DATE:' + f.tag, 'DTEND;VALUE=DATE:' + ende, 'SUMMARY:' + sicher(fristName(f)), 'DESCRIPTION:' + sicher('Aus Documizer: ' + f.d.name), 'TRANSP:TRANSPARENT', ...wecker('-PT15H'), ...(f.art === 'kuendigung' ? wecker('-P6DT15H') : []), 'END:VEVENT', 'END:VCALENDAR'];
+  const falten = z => { let erg = '', n = 0; for (const c of z) { const b = new TextEncoder().encode(c).length; if (n + b > 73) { erg += '\r\n '; n = 1; } erg += c; n += b; } return erg; };
+  return new File([zeilen.map(falten).join('\r\n') + '\r\n'], 'Frist.ics', { type: 'text/calendar' });
+}
+
+async function inKalender(f) {
+  const datei = kalenderdatei(f);
+  try {
+    if (navigator.canShare?.({ files: [datei] })) return await navigator.share({ files: [datei] });
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  const url = URL.createObjectURL(datei);
+  el('a', { href: url, download: datei.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 // ---------------------------------------------------------------- Speicherplatz
 
 let dort = null;                          // [Bytes, Dokumente, Zeit]
 async function platzZeigen() {
-  const [teile, dateien] = await Promise.all([L.alle('teile'), L.alle('dateien')]), summe = (l, f) => l.reduce((s, x) => s + (f(x) || 0), 0);
+  const [teile, dateien] = await Promise.all([L.alle('teile'), L.alle('dateien')]), bleibt = immer(), fest = dateien.filter(d => bleibt.has(d.name)), summe = (l, f) => l.reduce((s, x) => s + (f(x) || 0), 0);
   const offen = summe(dateien, d => d.groesse), index = summe(teile, t => t.daten?.byteLength), n = dateien.filter(d => d.name.startsWith('d/')).length;
-  $('p-hier').textContent = `${mb(offen + index)} (${zahl(n)} ${n === 1 ? 'geöffnetes Dokument' : 'geöffnete Dokumente'} und der Suchindex)`;
+  $('p-hier').textContent = `${mb(offen + index)} (${zahl(n)} ${n === 1 ? 'Dokument' : 'Dokumente'} und der Suchindex)`;
+  $('p-stern').textContent = `${mb(summe(fest, d => d.groesse))} (${zahl(fest.length)} von ${zahl(sterne.length)})`;
   const zeigen = () => { $('p-dort').textContent = `${mb(dort[0])} (${zahl(dort[1])} ${dort[1] === 1 ? 'Dokument' : 'Dokumente'})`; };
   if (dort) zeigen(); else $('p-dort').textContent = 'wird ermittelt …';
   if (dort && Date.now() - dort[2] < 5 * 60000) return;
@@ -1547,7 +1795,8 @@ async function los() {
   }
   const zugang = await L.lesen('werte', 'dropbox');
   tresor = (await L.lesen('werte', 'tresor')) || null;
-  auftraege = (await L.lesen('werte', 'auftraege')) || [];
+  auftraege = ((await L.lesen('werte', 'auftraege')) || []).map(a => ({ art: 'archivieren', ...a }));      // bis Fassung 21 gab es nur diese Art
+  sterne = (await L.lesen('werte', 'sterne')) || [];
   if (zugang?.rechte) darfAblegen = zugang.rechte.includes('files.content.write');
   if (zugang) { box = new D.Dropbox(zugang.appKey, zugang.dauertoken); return weiter(); }
   // iPads geben sich in Safari als Mac aus, haben aber einen Touchscreen

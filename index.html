@@ -102,12 +102,14 @@
     <label>Symbol in der App <select id="e-symbol"><option value="">Türkis</option><option value="nacht">Nachtblau</option><option value="hell">Hell</option></select></label>
     <label>Beim Öffnen entsperren <select id="e-sperre"><option value="">Nicht nötig</option><option value="gesicht">Mit Face ID oder Touch ID</option><option value="passwort">Mit Passwort</option></select></label>
     <details><summary>So suchst du</summary>
-      <p><b>strom rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>"gehalt"</b>: nur dieses ganze Wort<br><b>-mahnung</b>: ohne dieses Wort<br><b>gehalt</b> findet auch Gehaltsabrechnung, ein Sternchen ist nicht nötig. „Nur ganze Wörter“ im Filter stellt das ab<br><b>Nur im Dateinamen</b> im Filter lässt den Inhalt außer Acht<br><b>gehaltsabrechnung</b> findet über Schlagwörter auch eine Entgeltabrechnung</p></details>
+      <p><b>strom rechnung</b>: beide Wörter müssen vorkommen<br><b>"grüne karte"</b>: genau diese Wortfolge<br><b>"gehalt"</b>: nur dieses ganze Wort<br><b>-mahnung</b>: ohne dieses Wort<br><b>gehalt</b> findet auch Gehaltsabrechnung, ein Sternchen ist nicht nötig. „Nur ganze Wörter“ im Filter stellt das ab<br><b>Nur im Dateinamen</b> im Filter lässt den Inhalt außer Acht<br><b>xlsx</b>: nur Excel-Dateien, <b>strom pdf</b>: PDFs mit Strom, <b>-jpg</b>: ohne JPGs. <b>"pdf"</b> in Anführungszeichen sucht das Wort<br><b>gehaltsabrechnung</b> findet über Schlagwörter auch eine Entgeltabrechnung</p></details>
     <details><summary>So siehst du Dokumente an</summary>
-      <p><b>Doppelt tippen</b>: Vollbild an und wieder aus<br><b>Nach links oder rechts wischen</b>: nächstes oder vorheriges Bild oder Foto, solange es nicht vergrößert ist<br><b>Zwei Finger</b>: vergrößern und verkleinern<br><b>Datum</b>: Tippst du das gewählte Jahr noch einmal an, siehst du die Dokumente ohne Datum<br><b>Alle Dokumente</b> in einem Ordner: zeigt auch alles aus den Unterordnern<br><b>Archivieren</b> im geöffneten Dokument oder hinter dem ⓘ: für alles, was du behalten, aber nicht mehr ständig sehen willst. Verschoben wird die Datei von Documizer am PC, zurückholen kannst du sie dort in der Suche<br><b>App-Symbol oben links</b>: zurück zur Startseite, Suche und Filter sind dann leer</p></details>
+      <p><b>Doppelt tippen</b>: Vollbild an und wieder aus<br><b>Nach links oder rechts wischen</b>: nächstes oder vorheriges Bild oder Foto, solange es nicht vergrößert ist<br><b>Zwei Finger</b>: vergrößern und verkleinern<br><b>Datum</b>: Tippst du das gewählte Jahr noch einmal an, siehst du die Dokumente ohne Datum<br><b>Alle Dokumente</b> in einem Ordner: zeigt auch alles aus den Unterordnern<br><b>Archivieren</b> im geöffneten Dokument oder hinter dem ⓘ: für alles, was du behalten, aber nicht mehr ständig sehen willst. Verschoben wird die Datei von Documizer am PC, zurückholen kannst du sie dort in der Suche<br><b>Immer dabei</b>: Der Stern hält ein Dokument auf dem Gerät und zeigt es oben auf der Startseite, auch ohne Internet<br><b>Fristen</b>: Zahlungen, Kündigungen und Termine aus deinen Dokumenten, 30 Tage zurück und voraus. Tippst du eine an, kannst du sie bestätigen, abhaken oder in deinen Kalender übernehmen<br><b>Berichtigen</b>: Korrespondent, Datum oder Person ändern, falls sie falsch erkannt wurden. Umbenannt wird die Datei von Documizer am PC<br><b>App-Symbol oben links</b>: zurück zur Startseite, Suche und Filter sind dann leer</p></details>
     <div class="titel">Speicherplatz</div>
-    <dl id="e-platz"><dt>Auf diesem Gerät</dt><dd id="p-hier"></dd><dt>In der Dropbox</dt><dd id="p-dort"></dd></dl>
-    <button type="button" id="e-puffer">Geöffnete Dokumente vom Gerät entfernen</button>
+    <dl id="e-platz"><dt>Auf diesem Gerät</dt><dd id="p-hier"></dd><dt>Davon mit Stern</dt><dd id="p-stern"></dd><dt>In der Dropbox</dt><dd id="p-dort"></dd></dl>
+    <button type="button" id="e-puffer">Geöffnete Dokumente entfernen</button>
+    <p class="klein" id="e-puffer-text">Dokumente mit Stern bleiben auf dem Gerät.</p>
+    <button type="button" id="e-alles" class="gefahr">Alle entfernen, auch die mit Stern</button>
     <button type="button" id="e-abmelden">Abmelden …</button>
     <p class="klein" style="margin:18px 0 6px;text-align:center">© 2026 Marc Hohmann, Karlsruhe<br>Erstellt mit Claude von Anthropic</p>
     <button class="haupt">Fertig</button>
@@ -169,6 +171,41 @@
   </form>
 </dialog>
 
+<dialog id="d-aendern">
+  <form method="dialog">
+    <h2 tabindex="-1">Angaben berichtigen</h2>
+    <label>Korrespondent <input id="k-absender" list="l-korrespondenten" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Keiner"><datalist id="l-korrespondenten"></datalist></label>
+    <label>Datum <input id="k-datum" autocomplete="off" inputmode="decimal" placeholder="1.3.2026"></label>
+    <label>Person <select id="k-person"></select></label>
+    <p class="klein" id="k-name"></p>
+    <p class="klein">Documizer am PC benennt die Datei beim nächsten Abgleich um. Dort steht es im Protokoll und lässt sich rückgängig machen.</p>
+    <p class="fehler" id="k-fehler" role="alert"></p>
+    <div class="paar"><button type="button" id="k-zu">Abbrechen</button><button class="haupt" id="k-los">Berichtigen</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-frist">
+  <form method="dialog">
+    <h2 tabindex="-1" id="t-was"></h2>
+    <p id="t-wann"></p>
+    <p class="klein" id="t-dok"></p>
+    <p class="klein" id="t-beleg"></p>
+    <p class="klein" id="t-ki">Von der KI vorgeschlagen. Sieh im Dokument nach, ob es stimmt.</p>
+    <div class="paar"><button type="button" id="t-oeffnen">Dokument öffnen</button><button type="button" id="t-kalender">In den Kalender</button></div>
+    <div class="paar" id="t-pruefen"><button type="button" id="t-falsch">Stimmt nicht</button><button type="button" id="t-fest">Stimmt</button></div>
+    <div class="paar"><button type="button" id="t-zu">Schließen</button><button type="button" class="haupt" id="t-erledigt">Erledigt</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-raus">
+  <form method="dialog">
+    <h2 tabindex="-1">Alle Dokumente entfernen?</h2>
+    <p id="x-text"></p>
+    <p>In der Dropbox und am PC wird nichts gelöscht. Die Sterne bleiben, ihre Dokumente lädt die App erst wieder, wenn du sie antippst.</p>
+    <div class="paar"><button type="button" id="x-zu">Abbrechen</button><button type="button" class="weg-los" id="x-los">Alle entfernen</button></div>
+  </form>
+</dialog>
+
 <dialog id="d-info">
   <form method="dialog">
     <h2 tabindex="-1" id="i-name"></h2>
@@ -189,7 +226,8 @@
   <div id="a-inhalt" tabindex="0"></div>
   <div id="a-blatt">
     <button id="b-griff" aria-controls="b-rest"><span class="griff" aria-hidden="true"></span><b id="b-titel"></b><small id="b-info"></small></button>
-    <div id="b-ort"><div><p id="b-pfad"></p><p id="b-datei"></p></div><button id="b-archiv" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v11h14V9M10 13h4"/></svg>Archivieren</button></div>
+    <div id="b-ort"><div><p id="b-pfad"></p><p id="b-datei"></p></div></div>
+    <div id="b-tun"><button id="b-stern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/></svg>Immer dabei</button><button id="b-aendern" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4"/></svg>Berichtigen</button><button id="b-archiv" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v11h14V9M10 13h4"/></svg>Archivieren</button></div>
     <div id="b-rest">
       <div id="b-kurz"><div id="b-kurz-titel"></div><p id="b-text"></p><p class="klein" id="b-ki">Von der KI erstellt, im Zweifel im Dokument nachsehen.</p></div>
       <div id="b-worte"></div>

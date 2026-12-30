@@ -21,6 +21,12 @@ export function titel(name, absender = '') {
   return ohne.replaceAll('_', ' ').trim() || m[1];
 }
 
+/** Wie die Datei nach dem Berichtigen heißt, bis der PC sie wirklich umbenannt hat. */
+export function neuerName(d, { absender, datum, person }) {
+  const endung = /(?<=[^.])\.[^.\s]{1,5}$/.exec(d.name)?.[0] || '', nullen = /^[A-Z]{0,8}0{8}/.test(d.name) ? '00000000' : '';
+  return [person + (datum || nullen), absender.replace(/\s+/g, '-'), titel(d.name, d.absender)].filter(Boolean).join(' ') + endung;
+}
+
 /** Letzte Ebene eines Ordners, ohne den Unterstrich vor eigenen Ordnern wie „_Lena“. */
 const ebene = (o, nr) => (!nr && ARCHIV.test(o) ? 'Archiv' : o.replace(/^_+(?=.)/, ''));
 export const ARCHIV = /^_archive?$/i;       // Ordner, in dem Documizer am PC Archiviertes aufhebt, deutsch oder englisch

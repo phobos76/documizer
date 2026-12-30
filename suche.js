@@ -74,6 +74,22 @@ export function zerlegen(anfrage) {
   return erg;
 }
 
+// Dateitypen, die als Suchwort ein Filter sind, wie in suche_index.py. Mit Punkt davor gilt jede Endung
+const TYPEN = new Set('pdf doc docx docm xls xlsx xlsm xlsb ppt pptx pptm odt ods odp rtf txt csv jpg jpeg png gif bmp tif tiff webp heic eml msg zip htm html xml'.split(' '));
+const gleicherTyp = t => ({ jpeg: 'jpg', tiff: 'tif', html: 'htm' })[t] || t;
+const typVon = name => gleicherTyp(/\.([^.\s]+)$/.exec(name)?.[1].toLowerCase() || '');
+/** Anfrage ohne Dateitypen, gesuchte und ausgeschlossene Typen. „strom xlsx“ sucht in Excel-Dateien, „"xlsx"“ sucht das Wort. */
+export function typen(anfrage, vorhanden = null) {
+  const mit = new Set(), ohne = new Set();
+  const rest = anfrage.replace(/[„“”]/g, '"').replace(/(^|\s)[–—]/g, '$1-').replace(/(?<!\S)-?"[^"]*"?|\S+/g, stueck => {
+    const m = /^(-?)(?:\*?(\.))?([a-z0-9]{2,5})$/i.exec(stueck), t = m?.[3].toLowerCase();
+    if (!m || !(m[2] ? !/^\d+$/.test(t) : TYPEN.has(t) && (!vorhanden || vorhanden.has(gleicherTyp(t))))) return stueck;
+    (m[1] ? ohne : mit).add(gleicherTyp(t));
+    return '';
+  });
+  return { rest, mit, ohne };
+}
+
 const tagAus = zeit => { const d = new Date(zeit * 1000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
 
 const imArchiv = ordner => /^_archive?(?:\/|$)/i.test(ordner);
@@ -83,23 +99,40 @@ export class Index {
   /** zeilen: Einträge, wie Documizer sie ablegt (Reihenfolge der Felder siehe iphone_ablage.py). */
   constructor(zeilen) {
     this.docs = zeilen.map(z => ({ id: z[0], name: z[1], ordner: z[2], groesse: z[3], zeit: z[4], seiten: z[5], text: z[6], person: z[7], datum: z[8], absender: z[9],
-      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', ohne: z[18] || '', tag: z[8] || tagAus(z[4]), archiv: imArchiv(z[2]), wartet: false }));
+      art: z[10], beschreibung: z[11], fehler: z[12], datei: z[13], vorschau: !!z[14], zusammenfassung: z[15] || '', schlagworte: z[16] || '', synonyme: z[17] || '', ohne: z[18] || '', tag: z[8] || tagAus(z[4]), archiv: imArchiv(z[2]), wartet: false, vorher: null }));
+    this.arten = new Set(this.docs.map(d => typVon(d.name)));
     this.nach = new Map(this.docs.map(d => [d.id, d]));
     this.aufbauen();
   }
 
-  /** Am Gerät schon Archiviertes, das der PC noch nicht verschoben hat: hier gleich so zeigen. Liefert die davon, die der Index noch am alten Ort führt. */
-  vormerken(ids) {
-    for (const d of this.docs) if (d.wartet) Object.assign(d, { ordner: gewohnt(d.ordner), archiv: false, wartet: false });
+  /** Am Gerät schon Archiviertes oder Berichtigtes, das der PC noch nicht erledigt hat: hier gleich so zeigen. liste: [{ id }] oder [{ id, neu: Angaben }]. Liefert die davon, die der Index noch im alten Stand führt. */
+  vormerken(liste) {
+    for (const d of this.docs) if (d.vorher) { Object.assign(d, d.vorher); d.vorher = null; }
     const wurzel = this.docs.find(d => d.archiv)?.ordner.split('/')[0] || '_Archiv', offen = [];
-    for (const id of ids) {
+    for (const { id, neu } of liste) {
       const d = this.nach.get(id);
-      if (!d || d.archiv) continue;
+      if (!d || (!neu && d.archiv)) continue;
       offen.push(id);
-      Object.assign(d, { ordner: d.ordner ? `${wurzel}/${d.ordner}` : wurzel, archiv: true, wartet: true });
+      d.vorher ??= { name: d.name, absender: d.absender, datum: d.datum, person: d.person, tag: d.tag, ordner: d.ordner, archiv: d.archiv, wartet: false };
+      if (neu) Object.assign(d, neu, { tag: neu.datum || tagAus(d.zeit), wartet: true });
+      else Object.assign(d, { ordner: d.ordner ? `${wurzel}/${d.ordner}` : wurzel, archiv: true, wartet: true });
     }
     this.reihe = null;
     return offen;
+  }
+
+  /** Dokumente mit Stern: [{ id, datei }] -> [[Stand mit gültigen Kennungen, Dokument oder null]]. Umbenannt gilt die Kennung des Inhalts, geändert die des Eintrags. */
+  sterne(liste) {
+    let nachInhalt = null;
+    return liste.map(s => {
+      const d = this.nach.get(s.id) || (s.datei && (nachInhalt ??= new Map(this.docs.map(x => [x.datei, x]))).get(s.datei)) || null;
+      return [d ? { id: d.id, datei: d.datei } : s, d && Index.leicht(d)];
+    });
+  }
+
+  /** Fristen aus dem Index mit ihrem Dokument. liste: [[Kennung des Eintrags, Tag, Art, Text, Beleg, bestätigt]] */
+  fristen(liste) {
+    return liste.flatMap(([id, tag, art, text, beleg, fest]) => { const d = this.nach.get(id); return d && !d.archiv ? [{ tag, art, text, beleg, fest: !!fest, d: Index.leicht(d) }] : []; });
   }
 
   /** Was im Alltag zu sehen ist: alles außer dem Archiv. */
@@ -131,7 +164,7 @@ export class Index {
   nurNamen() {
     if (!this.namen) {
       this.namen = Object.create(Index.prototype);
-      Object.assign(this.namen, { docs: this.docs, nach: this.nach, nurName: true });
+      Object.assign(this.namen, { docs: this.docs, arten: this.arten, nach: this.nach, nurName: true });
       this.namen.aufbauen();
     }
     return this.namen;
@@ -206,8 +239,11 @@ export class Index {
 
   suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', ganz = false, nurName = false, archiv = false, grenze = 400 } = {}) {
     if (nurName && !this.nurName) return this.nurNamen().suchen(anfrage, { stufe, person, absender, von, bis, ordner, ganz, archiv, grenze });
+    const { rest, mit, ohne } = typen(anfrage, this.arten);
+    anfrage = rest;
     const abs = falten(absender);
     const passt = d => (!person || (person === '-' ? !d.person : d.person === person)) && (!abs || (d.absender && falten(d.absender).includes(abs)))
+      && (!mit.size || mit.has(typVon(d.name))) && (!ohne.size || !ohne.has(typVon(d.name)))
       && (!von || d.tag >= von) && (!bis || d.tag <= bis) && (!ordner || [d.ordner, gewohnt(d.ordner)].some(o => o === ordner || o.startsWith(ordner + '/')));
     const teile = [], marken = [], aehnlich = [], unbekannt = [], verboten = new Set();
     for (const [w, aus, fest] of zerlegen(anfrage)) {
@@ -228,7 +264,7 @@ export class Index {
       teile.push({ genau: gm, alle: [...gm, ...a.map(x => this.einzeln(x))] });
       marken.push(new Set([...g, ...a]));
     }
-    const erg = { dokumente: [], bilder: [], fotos: [], zahl: { dokument: 0, bild: 0, foto: 0 }, archiv: { dokument: 0, bild: 0, foto: 0 }, aehnlich: [...new Set(aehnlich)], unbekannt };
+    const erg = { dokumente: [], bilder: [], fotos: [], zahl: { dokument: 0, bild: 0, foto: 0 }, archiv: { dokument: 0, bild: 0, foto: 0 }, aehnlich: [...new Set(aehnlich)], unbekannt, typen: [...mit, ...[...ohne].map(t => '-' + t)] };
     if (unbekannt.length) return erg;
 
     let nummern;
@@ -259,7 +295,7 @@ export class Index {
     }
     const alle = new Set(marken.flatMap(m => [...m]));
     for (const nr of nummern) {
-      const { text, synonyme, ...d } = this.docs[nr];
+      const { text, synonyme, vorher, ...d } = this.docs[nr];
       if (d.archiv && !archiv) { erg.archiv[d.art]++; continue; }      // nur zählen, damit die App darauf hinweisen kann
       erg.zahl[d.art]++;
       const liste = erg[{ bild: 'bilder', foto: 'fotos' }[d.art] || 'dokumente'];
@@ -280,7 +316,7 @@ export class Index {
   // ---- Für die Startseite, die Ordner und die Ansicht nach Datum
 
   static jahrVon(d) { const j = d.datum.slice(0, 4); return j >= '1900' && j <= '2100' ? j : ''; }
-  static leicht({ text, synonyme, ...d }) { return { ...d, stelle: '', seite: 0, marken: [], hatText: !!text.trim() }; }
+  static leicht({ text, synonyme, vorher, ...d }) { return { ...d, stelle: '', seite: 0, marken: [], hatText: !!text.trim() }; }
 
   /** Alles nach Datum absteigend, gleiche Tage nach Namen. */
   geordnet() {
