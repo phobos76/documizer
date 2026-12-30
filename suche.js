@@ -95,6 +95,13 @@ const tagAus = zeit => { const d = new Date(zeit * 1000); return `${d.getFullYea
 const imArchiv = ordner => /^_archive?(?:\/|$)/i.test(ordner);
 const gewohnt = ordner => (imArchiv(ordner) ? ordner.split('/').slice(1).join('/') : ordner);      // ohne „_Archiv“ davor
 
+/** Vergleichsform eines Schlagworts wie am PC: „Handwerker“ und „Handwerk“, „Rechnungen“ und „Rechnung“ gelten als dasselbe. */
+export function wortstamm(wort) {
+  const teile = falten(wort).split(/\s+/).filter(Boolean), l = teile.at(-1);
+  if (l) for (const e of ['ern', 'en', 'er', 'e', 'n', 's']) if (l.endsWith(e) && l.length - e.length >= 5) { teile[teile.length - 1] = l.slice(0, -e.length); break; }
+  return teile.join(' ');
+}
+
 export class Index {
   /** zeilen: Einträge, wie Documizer sie ablegt (Reihenfolge der Felder siehe iphone_ablage.py). */
   constructor(zeilen) {
@@ -237,12 +244,14 @@ export class Index {
     return erg;
   }
 
-  suchen(anfrage, { stufe = 0, person = '', absender = '', von = '', bis = '', ordner = '', ganz = false, nurName = false, archiv = false, grenze = 400 } = {}) {
-    if (nurName && !this.nurName) return this.nurNamen().suchen(anfrage, { stufe, person, absender, von, bis, ordner, ganz, archiv, grenze });
+  suchen(anfrage, { stufe = 0, person = '', absender = '', worte: schlag = [], von = '', bis = '', ordner = '', ganz = false, nurName = false, archiv = false, grenze = 400 } = {}) {
+    if (nurName && !this.nurName) return this.nurNamen().suchen(anfrage, { stufe, person, absender, worte: schlag, von, bis, ordner, ganz, archiv, grenze });
     const { rest, mit, ohne } = typen(anfrage, this.arten);
     anfrage = rest;
     const abs = falten(absender);
-    const passt = d => (!person || (person === '-' ? !d.person : d.person === person)) && (!abs || (d.absender && falten(d.absender).includes(abs)))
+    // Gibt es das Schlagwort so nicht, genügt der Anfang, etwa beim Tippen
+    const mitWort = schlag.map(w => { const s = wortstamm(w), z = this.schlagwoerter().zu; return z.get(s) || new Set([...z].filter(([k]) => k.startsWith(falten(w))).flatMap(([, m]) => [...m])); });
+    const passt = d => mitWort.every(m => m.has(d.id)) && (!person || (person === '-' ? !d.person : d.person === person)) && (!abs || (d.absender && falten(d.absender).includes(abs)))
       && (!mit.size || mit.has(typVon(d.name))) && (!ohne.size || !ohne.has(typVon(d.name)))
       && (!von || d.tag >= von) && (!bis || d.tag <= bis) && (!ordner || [d.ordner, gewohnt(d.ordner)].some(o => o === ordner || o.startsWith(ordner + '/')));
     const teile = [], marken = [], aehnlich = [], unbekannt = [], verboten = new Set();
@@ -307,10 +316,25 @@ export class Index {
     return erg;
   }
 
+  /** Welche Dokumente welches Schlagwort der KI haben, dazu die häufigste Schreibweise. */
+  schlagwoerter() {
+    if (this.schlag) return this.schlag;
+    const zu = new Map(), formen = new Map();
+    for (const d of this.docs) for (const w of d.schlagworte.split(', ')) {
+      const s = w && wortstamm(w);
+      if (!s) continue;
+      if (!zu.has(s)) { zu.set(s, new Set()); formen.set(s, new Map()); }
+      zu.get(s).add(d.id);
+      formen.get(s).set(w, (formen.get(s).get(w) || 0) + 1);
+    }
+    const namen = [...zu.keys()].sort((a, b) => zu.get(b).size - zu.get(a).size || (a < b ? -1 : 1)).map(s => [...formen.get(s)].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0].length < a[0].length) ? b : a))[0]);
+    return (this.schlag = { zu, namen });
+  }
+
   uebersicht() {
     const zaehle = f => { const m = new Map(); for (const d of this.docs) { const k = f(d); if (k) m.set(k, (m.get(k) || 0) + 1); } return m; };
     const sortiert = m => [...m.keys()].sort((a, b) => a.localeCompare(b, 'de'));
-    return { anzahl: this.docs.length, personen: sortiert(zaehle(d => d.person)), absender: sortiert(zaehle(d => d.absender)), ordner: this.ordnerliste() };
+    return { anzahl: this.docs.length, personen: sortiert(zaehle(d => d.person)), absender: sortiert(zaehle(d => d.absender)), ordner: this.ordnerliste(), worte: this.schlagwoerter().namen };
   }
 
   // ---- Für die Startseite, die Ordner und die Ansicht nach Datum

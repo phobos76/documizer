@@ -3,6 +3,7 @@ import * as D from './dropbox.js';
 import * as L from './speicher.js';
 import * as F from './gesicht.js';
 import * as E from './eingang.js';
+import * as S from './scan.js';
 import * as J from './feiertage.js';
 import { datumLesen, typen } from './suche.js';
 import { titel, ordnername, oberordner, ordnertext, imArchiv, ordnerzeichen, schreibweisenSetzen, neuerName } from './namen.js';
@@ -10,7 +11,7 @@ import { titel, ordnername, oberordner, ordnertext, imArchiv, ordnerzeichen, sch
 const $ = id => document.getElementById(id);
 const el = (art, werte = {}, ...kinder) => { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; };
 const zahl = n => n.toLocaleString('de-DE');
-const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', stil: 'tuerkis', sicht: 'ordner', symbol: '', feiertage: true, sperreGefragt: false, vollHinweise: 0 };
+const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', stil: 'tuerkis', sicht: 'ordner', symbol: '', feiertage: true, sperreGefragt: false, vollHinweise: 0, dabeiZu: false };
 
 const BEREICHE = { dokumente: ['dokument', 'Dokumente'], bilder: ['bild', 'Bilder'], fotos: ['foto', 'Fotos'] };      // Liste: [Art im Index, Reiter]
 
@@ -222,6 +223,8 @@ async function indexLaden() {
   ordnerliste = u.ordner;
   ordnerStellen(ordnerliste.includes(ordnerwahl) || imArchiv(ordnerwahl) ? ordnerwahl : '');
   $('l-absender').replaceChildren(...u.absender.map(a => el('option', { value: a })));
+  $('l-worte').replaceChildren(...u.worte.slice(0, 1500).map(w => el('option', { value: w })));
+  $('f-wort-feld').hidden = !u.worte.length;
 }
 
 // Ordnerfilter: je Ebene ein Auswahlfeld, das nächste erscheint erst, wenn es darunter Ordner gibt
@@ -333,8 +336,8 @@ async function suchen(nachOben = true) {
   if (!geladen) return;
   const nr = ++suchnr, von = datumLesen($('f-von').value, false), bis = datumLesen($('f-bis').value, true);
   $('f-hinweis').classList.toggle('fehler', von === null || bis === null);
-  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), ordner: ordnerwahl, ganz: $('f-ganz').checked, nurName: $('f-name').checked, archiv: $('f-archiv').checked || imArchiv(ordnerwahl), von: von || '', bis: bis || '' };
-  const aktiv = [filter.person, filter.absender, filter.ordner, filter.von || filter.bis, filter.ganz, filter.nurName, $('f-archiv').checked, $('f-sortierung').value].filter(Boolean).length;
+  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), worte: $('f-wort').value.split(',').map(w => w.trim()).filter(Boolean), ordner: ordnerwahl, ganz: $('f-ganz').checked, nurName: $('f-name').checked, archiv: $('f-archiv').checked || imArchiv(ordnerwahl), von: von || '', bis: bis || '' };
+  const aktiv = [filter.person, filter.absender, filter.worte.length, filter.ordner, filter.von || filter.bis, filter.ganz, filter.nurName, $('f-archiv').checked, $('f-sortierung').value].filter(Boolean).length;
   $('f-zahl').textContent = aktiv || '';
   $('b-filter').setAttribute('aria-label', aktiv ? `Filter, ${aktiv} aktiv` : 'Filter');
   $('b-filter').classList.toggle('an', !!aktiv);
@@ -420,6 +423,7 @@ let jahr = null, zeigenr = 0, vorschlag = null;       // vorschlag: Ordner der S
 function filterZeigen(f, arten = []) {
   const marke = (text, weg) => el('button', { type: 'button', ariaLabel: `Filter ${text} entfernen`, onclick: () => { weg(); spaeter(0); } }, el('span', { textContent: text }), svg(ZEICHEN.weg));
   const l = [f.ordner && marke(ordnername(f.ordner), () => ordnerStellen('')), f.person && marke(f.person === '-' ? 'Ohne Person' : namen[f.person] || f.person, () => { $('f-person').value = ''; }),
+    ...(f.worte || []).map(w => marke('Schlagwort: ' + w, () => { $('f-wort').value = f.worte.filter(x => x !== w).join(', '); })),
     ...arten.map(t => marke((t[0] === '-' ? 'Nicht: ' : 'Typ: ') + t.replace('-', '').toUpperCase(), () => typWeg(t)))].filter(Boolean);
   $('f-marken').replaceChildren(...l);
   $('f-marken').hidden = !l.length;
@@ -688,7 +692,7 @@ function blattFuellen(d) {
   $('b-kurz-titel').textContent = d.zusammenfassung ? 'Kurz gesagt' : 'Zu sehen';
   $('b-text').textContent = kurz;
   $('b-ki').hidden = !d.zusammenfassung && !d.beschreibung;
-  $('b-worte').replaceChildren(...(d.schlagworte || '').split(',').map(w => w.trim()).filter(Boolean).slice(0, 8).map(w => el('span', { textContent: w })));
+  $('b-worte').replaceChildren(...(d.schlagworte || '').split(',').map(w => w.trim()).filter(Boolean).slice(0, 12).map(w => el('button', { type: 'button', textContent: w, ariaLabel: `Alle Dokumente mit dem Schlagwort ${w}`, onclick: () => wortSuchen(w) })));
   $('b-pfad').textContent = (d.ordner ? ordnertext(d.ordner) : '') + (d.wartet ? ' (wartet auf den PC)' : '');
   $('b-tun').hidden = !!d.holen;
   $('b-stern').onclick = () => dokSternen(d);
@@ -702,6 +706,19 @@ function blattFuellen(d) {
   $('a-blatt').hidden = false;
   blattStellen(innerHeight < 500);           // quer gehaltenes iPhone: erst einmal das Dokument zeigen
 }
+/** Aus dem geöffneten Dokument zu allen mit diesem Schlagwort. */
+async function wortSuchen(w) {
+  if (!geteilt()) $('a-zurueck').click();
+  await ordnerVerlassen();
+  $('f-leeren').onclick();
+  $('frage').value = '';
+  $('b-leeren').hidden = true;
+  $('f-wort').value = w;
+  if (einst.bereich !== 'dokumente') $('r-dokumente').click();
+  spaeter(0);
+  scrollTo(0, 0);
+}
+
 function blattStellen(zu) {
   $('a-blatt').classList.toggle('zu', zu);
   $('b-griff').setAttribute('aria-expanded', String(!zu));
@@ -941,6 +958,32 @@ $('o-suchen').onclick = async () => {
   spaeter(0);
 };
 $('b-griff').onclick = () => blattStellen(!$('a-blatt').classList.contains('zu'));
+// Das Blatt folgt dem Finger: nach unten schließt, nach oben öffnet es. In der Zusammenfassung erst, wenn sie ganz oben steht
+{
+  const b = $('a-blatt'), rest = $('b-rest');
+  let zug = null;
+  const los = () => { if (zug?.an) { b.classList.add('kehrt'); b.style.transform = ''; setTimeout(() => b.classList.remove('kehrt'), 200); } zug = null; };
+  b.addEventListener('touchstart', e => { zug = e.touches.length === 1 && !geteilt() ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp, innen: rest.contains(e.target), an: null, weg: 0 } : null; }, { passive: true });
+  b.addEventListener('touchmove', e => {
+    if (!zug) return;
+    const dx = e.touches[0].clientX - zug.x, dy = e.touches[0].clientY - zug.y, zu = b.classList.contains('zu');
+    if (zug.an === null) {
+      if (Math.hypot(dx, dy) < 8) return;
+      zug.an = Math.abs(dy) > Math.abs(dx) * 1.2 && (zu ? dy < 0 : dy > 0 && (!zug.innen || rest.scrollTop <= 0));
+      if (!zug.an) { zug = null; return; }
+    }
+    e.preventDefault();
+    zug.weg = dy;
+    b.style.transform = `translateY(${zu ? Math.max(-28, Math.min(0, dy / 3)) : Math.max(0, Math.min(b.offsetHeight - 60, dy))}px)`;
+  }, { passive: false });
+  b.addEventListener('touchend', e => {
+    if (!zug?.an) return void (zug = null);
+    e.preventDefault();                    // sonst folgt noch ein Tippen auf den Pfeil
+    const schnell = Math.abs(zug.weg) / Math.max(1, e.timeStamp - zug.t) > .45 && Math.abs(zug.weg) > 24, zu = b.classList.contains('zu');
+    if (zu ? zug.weg < -28 || (schnell && zug.weg < 0) : zug.weg > 70 || (schnell && zug.weg > 0)) { b.style.transform = ''; zug = null; blattStellen(!zu); } else los();
+  }, { passive: false });
+  b.addEventListener('touchcancel', los);
+}
 // Wer im Dokument blättert, will es lesen: Zusammenfassung einklappen
 for (const art of ['touchmove', 'wheel']) $('a-inhalt').addEventListener(art, () => { if (blatt && !geteilt() && !wisch?.quer && !(wisch && wisch.quer === null)) blattStellen(true); }, { passive: true });
 breit.addEventListener('change', () => { if ($('suche').hidden) return; zeigen().then(() => { if (blatt) document.body.style.overflow = geteilt() ? '' : 'hidden'; }); });
@@ -1070,7 +1113,10 @@ $('a-teilen').onclick = async () => {
 
 const sichern = () => L.schreiben('werte', 'einstellungen', einst);
 const dunkel = matchMedia('(prefers-color-scheme: dark)');
-const STILE = { tuerkis: 'Türkis', neutral: 'Neutral', lila: 'Lila' };
+const STILE = { tuerkis: 'Türkis', neutral: 'Neutral', lila: 'Lila', uv: 'Ultra-Violett-Metallic', zeiten: 'Jahreszeiten' };
+const NUR_DUNKEL = new Set(['lila', 'uv']);
+/** Wie am PC: Frühling ab 1. März, Sommer ab 1. Juni, Herbst ab 1. September, Winter ab 1. Dezember. */
+const jahreszeit = () => ['winter', 'fruehling', 'sommer', 'herbst'][Math.floor((new Date().getMonth() + 1) % 12 / 3)];
 const symboldatei = (wert, px) => `icon-${wert ? wert + '-' : ''}${px}.png`;
 function symbolStellen(wert) {
   einst.symbol = wert;
@@ -1081,7 +1127,9 @@ function symbolStellen(wert) {
 function faerben() {
   const w = document.documentElement;
   w.dataset.stil = einst.stil;
-  w.style.colorScheme = einst.stil === 'lila' ? 'dark' : einst.farbe;      // leer: wie im System. Lila gibt es nur dunkel
+  w.style.colorScheme = NUR_DUNKEL.has(einst.stil) ? 'dark' : einst.farbe;      // leer: wie im System
+  if (einst.stil === 'zeiten') w.dataset.zeit = jahreszeit(); else delete w.dataset.zeit;
+  w.toggleAttribute('data-dunkel', einst.farbe ? einst.farbe === 'dark' : dunkel.matches);      // Bilder kennen light-dark() nicht
   // Safari braucht hier eine schlichte Farbangabe, deshalb über einen gemalten Punkt umrechnen
   const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
   c.fillStyle = getComputedStyle($('rand')).backgroundColor;
@@ -1091,8 +1139,8 @@ function faerben() {
 
 function stilZeigen() {
   for (const b of $('e-stile').children) b.setAttribute('aria-checked', String(b.dataset.stil === einst.stil));
-  $('e-farbe').disabled = einst.stil === 'lila';
-  $('e-farbe-hinweis').hidden = einst.stil !== 'lila';
+  $('e-farbe').disabled = NUR_DUNKEL.has(einst.stil);
+  $('e-farbe-hinweis').hidden = !NUR_DUNKEL.has(einst.stil);
 }
 // Eigene Namen, damit die bisherige App ihre Farben behält
 const farbeMerken = () => { try { localStorage[MERK + 'farbe'] = einst.farbe; localStorage[MERK + 'stil'] = einst.stil; } catch { /* dann erst nach dem Laden */ } };
@@ -1158,10 +1206,11 @@ $('b-filter').onclick = () => {
   $('f-hinweis').textContent = `Möglich sind ${j}, 3.${j} oder 1.3.${j}.`;
   $('f-stufe').value = einst.stufe; fensterZeigen('d-filter'); };
 $('b-mehr').onclick = () => { $('e-farbe').value = einst.farbe; $('e-symbol').value = einst.symbol; $('e-feiertage').checked = einst.feiertage; stilZeigen(); $('e-sperre').value = einst.sperre; platzZeigen(); fensterZeigen('d-mehr'); };
-for (const d of document.querySelectorAll('dialog:not(#d-abmelden)')) d.onclick = e => { if (e.target === d) d.close(); };
+for (const x of document.querySelectorAll('dialog .x')) x.onclick = () => x.closest('dialog').close();
+for (const d of document.querySelectorAll('dialog:not(#d-abmelden):not(#d-schnitt)')) d.onclick = e => { if (e.target === d) d.close(); };
 for (const id of ['f-person', 'f-sortierung', 'f-ganz', 'f-name', 'f-archiv']) $(id).onchange = () => spaeter(0);
-for (const id of ['f-absender', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
-$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = $('f-name').checked = $('f-archiv').checked = false; spaeter(0); };
+for (const id of ['f-absender', 'f-wort', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
+$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-wort', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = $('f-name').checked = $('f-archiv').checked = false; spaeter(0); };
 $('b-archivtreffer').onclick = () => { $('f-archiv').checked = true; spaeter(0); };
 $('b-neu').onclick = abgleichen;
 $('f-stufe').onchange = () => { einst.stufe = +$('f-stufe').value; sichern(); spaeter(0); };
@@ -1383,11 +1432,12 @@ function dazuStand() {
   $('n-pw-zeile').hidden = !neue.length || !pw;
   $('n-los').disabled = !neue.length;
   $('n-seiten').replaceChildren(...neue.map((x, i) => {
-    const weg = el('button', { type: 'button', className: 'weg', ariaLabel: 'Entfernen', textContent: '✕', onclick: () => { if (x.url) URL.revokeObjectURL(x.url); neue.splice(i, 1); dazuStand(); } });
+    const weg = el('button', { type: 'button', className: 'weg', ariaLabel: 'Entfernen', textContent: '✕', onclick: () => { urlsWeg(x); neue.splice(i, 1); dazuStand(); } });
     if (x.art === 'pdf') return el('li', {}, el('span', { textContent: x.datei.name }), weg);
     const img = el('img', { src: x.url, alt: `Seite ${i + 1}` });
     img.style.transform = `rotate(${x.dreh * 90}deg)`;
-    return el('li', {}, img, el('button', { type: 'button', className: 'dreh', ariaLabel: 'Drehen', textContent: '↻', onclick: () => { x.dreh = (x.dreh + 1) % 4; dazuStand(); } }), weg);
+    const schnitt = el('button', { type: 'button', className: 'schnitt', ariaLabel: 'Zuschneiden', onclick: () => schneiden(x).catch(e => { $('n-fehler').textContent = e.message; }) }, svg('M7 2v15h15M2 7h15v15'));
+    return el('li', { className: 'drei' }, img, schnitt, el('button', { type: 'button', className: 'dreh', ariaLabel: 'Drehen', textContent: '↻', onclick: () => { x.dreh = (x.dreh + 1) % 4; dazuStand(); } }), weg);
   }));
 }
 
@@ -1397,17 +1447,80 @@ function dazuNehmen(e) {
     const istPdf = datei.type === 'application/pdf' || /\.pdf$/i.test(datei.name);
     if (!istPdf && !datei.type.startsWith('image/')) $('n-fehler').textContent = `„${datei.name}“ geht nicht. Möglich sind Fotos und PDFs.`;
     else if (datei.size > MAX_NEU) $('n-fehler').textContent = `„${datei.name}“ ist größer als 60 MB.`;
-    else neue.push(istPdf ? { art: 'pdf', datei } : { art: 'bild', datei, dreh: 0, url: URL.createObjectURL(datei) });
+    else neue.push(istPdf ? { art: 'pdf', datei } : { art: 'bild', datei, dreh: 0, schnitt: null, url: URL.createObjectURL(datei) });
   }
   e.target.value = '';                     // dieselbe Datei soll sich noch einmal wählen lassen
   dazuStand();
 }
-$('n-foto').onchange = $('n-datei').onchange = dazuNehmen;
+$('n-datei').onchange = dazuNehmen;
+$('n-foto').onchange = e => {
+  const vorher = neue.length;
+  dazuNehmen(e);
+  // Gerade aufgenommen und das Blatt ist zu erkennen: gleich zum Zuschneiden
+  if (neue.length > vorher && neue.at(-1).art === 'bild') schneiden(neue.at(-1), true).catch(() => {});
+};
+
+const urlsWeg = x => { for (const u of [x.url, x.roh]) if (u) URL.revokeObjectURL(u); };
+let schnittnr = 0;
+/** Ecken des Blattes vorschlagen und ziehen lassen. vonSelbst: nur öffnen, wenn das Blatt zu erkennen ist. */
+async function schneiden(x, vonSelbst = false) {
+  const nr = ++schnittnr, quelle = await S.laden(x.datei, 1400), gefunden = S.ecken(quelle);
+  if (nr !== schnittnr || !neue.includes(x) || !$('d-dazu').open || (vonSelbst && !gefunden)) return;
+  let ecken = (x.schnitt?.ecken || gefunden || S.GANZ).map(p => [...p]);
+  $('z-text').textContent = x.schnitt || gefunden ? 'Ziehe die Punkte auf die Ecken des Blattes, falls sie nicht genau sitzen.' : 'Den Rand des Blattes hat die App nicht erkannt. Ziehe die Punkte auf seine Ecken.';
+  $('z-scan').checked = x.schnitt ? x.schnitt.scan : true;
+  x.roh ||= URL.createObjectURL(x.datei);
+  $('z-bild').src = x.roh;
+  const feld = $('z-feld'), lupe = $('z-lupe'), namen_ = ['links oben', 'rechts oben', 'rechts unten', 'links unten'];
+  feld.querySelectorAll('.griffe').forEach(g => g.remove());
+  const malen = () => {
+    const p = ecken.map(([a, b]) => `${a * 100},${b * 100}`);
+    $('z-rand').setAttribute('points', p.join(' '));
+    $('z-aussen').setAttribute('d', `M0,0H100V100H0Z M${p.join('L')}Z`);
+    griffe.forEach((g, i) => { g.style.left = ecken[i][0] * 100 + '%'; g.style.top = ecken[i][1] * 100 + '%'; });
+    $('z-rand').style.stroke = S.gueltig(ecken) ? '' : '#ff6b5e';
+    $('z-los').disabled = !S.gueltig(ecken);
+  };
+  const lupeMalen = i => {
+    const z = lupe.getContext('2d'), n = 90, [a, b] = ecken[i], u = a * quelle.width, v = b * quelle.height;
+    z.fillStyle = '#222'; z.fillRect(0, 0, 240, 240);
+    z.drawImage(quelle, u - n / 2, v - n / 2, n, n, 0, 0, 240, 240);
+    z.strokeStyle = '#ff3b30'; z.lineWidth = 2; z.beginPath(); z.moveTo(120, 96); z.lineTo(120, 144); z.moveTo(96, 120); z.lineTo(144, 120); z.stroke();
+    lupe.style.display = 'block';
+    lupe.style.left = a < .5 ? 'auto' : '8px'; lupe.style.right = a < .5 ? '8px' : 'auto';       // nie unter dem Finger
+  };
+  const setzen = (i, a, b) => { ecken[i] = [Math.min(1, Math.max(0, a)), Math.min(1, Math.max(0, b))]; malen(); };
+  const griffe = ecken.map((_, i) => {
+    const g = el('button', { type: 'button', className: 'griffe', ariaLabel: `Ecke ${namen_[i]}, mit den Pfeiltasten verschieben` });
+    let zug = null;
+    g.onpointerdown = e => { g.setPointerCapture(e.pointerId); const r = feld.getBoundingClientRect(); zug = [e.clientX - ecken[i][0] * r.width, e.clientY - ecken[i][1] * r.height, r]; lupeMalen(i); };
+    g.onpointermove = e => { if (zug) { setzen(i, (e.clientX - zug[0]) / zug[2].width, (e.clientY - zug[1]) / zug[2].height); lupeMalen(i); } };
+    g.onpointerup = g.onpointercancel = () => { zug = null; lupe.style.display = 'none'; };
+    g.onkeydown = e => { const w = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (w) { e.preventDefault(); setzen(i, ecken[i][0] + w[0] * .005, ecken[i][1] + w[1] * .005); } };
+    return g;
+  });
+  feld.append(...griffe);
+  $('z-ganz').onclick = () => { ecken = S.GANZ.map(p => [...p]); malen(); };
+  $('z-zu').onclick = () => $('d-schnitt').close();
+  $('d-schnitt').onclose = () => { quelle.width = quelle.height = 0; $('z-bild').removeAttribute('src'); };
+  $('d-schnitt').querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const ganz = ecken.every((p, i) => p[0] === S.GANZ[i][0] && p[1] === S.GANZ[i][1]), scan = $('z-scan').checked, alt = x.url;
+    x.schnitt = ganz && !scan ? null : { ecken, scan };
+    const klein = x.schnitt && S.anwenden(quelle, x.schnitt, 700), blob = klein ? await new Promise(gut => klein.toBlob(gut, 'image/jpeg', .8)) : x.datei;
+    x.url = URL.createObjectURL(blob || x.datei);
+    URL.revokeObjectURL(alt);
+    $('d-schnitt').close();
+    dazuStand();
+  };
+  malen();
+  await $('z-bild').decode().catch(() => {});
+  fensterZeigen('d-schnitt');
+}
 
 $('b-dazu').onclick = () => { $('n-fehler').textContent = ''; dazuStand(); ausgangZeigen(); fensterZeigen('d-dazu'); ausgangSenden(); };
-$('n-zu').onclick = () => $('d-dazu').close();
 $('n-anmelden').onclick = () => { $('d-dazu').close(); anmelden(); };
-$('d-dazu').onclose = () => { for (const x of neue) if (x.url) URL.revokeObjectURL(x.url); neue = []; $('n-name').value = $('n-passwort').value = ''; $('n-einzeln').checked = false; };
+$('d-dazu').onclose = () => { neue.forEach(urlsWeg); neue = []; $('n-name').value = $('n-passwort').value = ''; $('n-einzeln').checked = false; };
 
 const dateiname = t => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
 $('d-dazu').querySelector('form').onsubmit = async e => {
@@ -1429,7 +1542,7 @@ $('d-dazu').querySelector('form').onsubmit = async e => {
       let daten;
       if (a.s) {
         const seiten = [];
-        for (const b of a.s) seiten.push(await E.seiteAusBild(b.datei, b.dreh));
+        for (const b of a.s) seiten.push(await E.seiteAusBild(b.datei, b.dreh, b.schnitt));
         daten = await E.pdf(seiten);
       } else daten = new Uint8Array(await a.x.datei.arrayBuffer());
       const gleich = auftrag.filter(y => y.titel === a.titel), titel = a.titel + (gleich.length > 1 ? ` ${gleich.indexOf(a) + 1}` : ''), name = E.neueKennung();
@@ -1501,7 +1614,11 @@ async function sternGeladen(d) {
 
 async function sterneZeigen() {
   if (!sterndoks.length) return [];
-  const da = new Set((await L.namen('dateien')).filter(n => n.startsWith('d/'))), viele = sterndoks.length > 6 && !alleSterne, kopf = [el('h2', { textContent: 'Immer dabei' })];
+  const da = new Set((await L.namen('dateien')).filter(n => n.startsWith('d/'))), viele = sterndoks.length > 6 && !alleSterne;
+  const klapp = el('button', { className: 'klapp', onclick: async () => { einst.dabeiZu = !einst.dabeiZu; await sichern(); await zeigen(); document.querySelector('.klapp')?.focus({ preventScroll: true }); } }, 'Immer dabei', ...(einst.dabeiZu ? [el('small', { textContent: `(${zahl(sterndoks.length)})` })] : []), svg(ZEICHEN.pfeil));
+  klapp.setAttribute('aria-expanded', String(!einst.dabeiZu));
+  const kopf = [el('h2', {}, klapp)];
+  if (einst.dabeiZu) return [el('div', { className: 'zwischen' }, ...kopf)];
   if (sterndoks.length > 6) kopf.push(el('button', { className: 'mehr', onclick: async () => { alleSterne = !alleSterne; await zeigen(); } }, alleSterne ? 'Weniger' : `Alle ${zahl(sterndoks.length)}`, svg(ZEICHEN.pfeil)));
   return [el('div', { className: 'zwischen' }, ...kopf), el('ul', { id: 'dabei' }, ...(viele ? sterndoks.slice(0, 6) : sterndoks).map(d => {
     const hier = da.has('d/' + d.datei), b = el('button', { onclick: () => oeffnen(d) }, typbild(d.name), el('div', {}, el('b', { textContent: titel(d.name, d.absender) }), el('small', { textContent: [datumText(d), d.absender, namen[d.person] || d.person].filter(Boolean).join(' · ') })));
@@ -1714,7 +1831,6 @@ function fristOeffnen(f) {
   $('t-fest').onclick = setzen('fest', 'Bestätigt.');
   $('t-falsch').onclick = setzen('falsch', 'Verworfen. Der Vorschlag kommt nicht wieder.');
   $('t-erledigt').onclick = setzen('erledigt', 'Erledigt.');
-  $('t-zu').onclick = zu;
   fensterZeigen('d-frist');
 }
 
@@ -1762,6 +1878,7 @@ async function platzZeigen() {
 }
 
 document.addEventListener('visibilitychange', async () => {
+  if (!document.hidden && einst.stil === 'zeiten' && document.documentElement.dataset.zeit !== jahreszeit()) faerben();
   if (document.hidden) { versteckt = Date.now(); auftraegeSenden(false, true); return; }
   if (schluessel) schmuecken();
   if (!schluessel || $('d-dazu').open) return;      // nach dem Fotografieren nicht neu laden, sonst wären die Seiten weg

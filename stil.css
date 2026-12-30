@@ -147,3 +147,45 @@ summary{min-height:44px;line-height:44px;font-weight:600}details p{margin:0 0 10
 #fristen b{display:block;font-size:16.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fristen div>small{display:block;font-size:13.5px;color:var(--leise);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fristen svg{width:19px;height:19px;color:var(--dazu);stroke-width:2.6;flex:none}
 @media(min-width:600px){body:not(.geteilt) #fristen{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #t-wann{font-weight:600;margin:0 0 10px}#t-dok,#t-beleg,#t-ki{margin:0 0 8px}#t-beleg:empty{display:none}#d-frist .paar{margin-top:12px}
+/* ✕ oben rechts */
+dialog form>.x{position:absolute;top:16px;right:14px;width:44px;height:44px;min-height:44px;margin:0;padding:0;display:grid;place-items:center;border-radius:22px;z-index:2}.x svg{width:20px;height:20px}form:has(>.x)>h2{padding-right:52px}
+/* Abschnitt zum Zuklappen */
+.klapp{display:flex;align-items:center;gap:6px;padding:0;background:none;color:inherit;font:inherit;min-height:44px}.klapp svg{width:19px;height:19px;color:var(--leise);transform:rotate(90deg);transition:transform .15s}.klapp[aria-expanded=false] svg{transform:none}.klapp small{font-size:15px;font-weight:600;color:var(--leise)}
+/* Zuschneiden */
+#n-seiten .drei>button{width:33.34%}#n-seiten .drei .schnitt{left:33.33%}#n-seiten .schnitt svg{width:20px;height:20px}
+#z-feld{position:relative;width:fit-content;margin:14px auto 12px;touch-action:none;-webkit-user-select:none;user-select:none}#z-bild{display:block;max-width:100%;max-height:43dvh;border-radius:6px;-webkit-touch-callout:none;pointer-events:none}#z-linie{position:absolute;inset:0;width:100%;height:100%;stroke:none;overflow:visible}
+#z-aussen{fill:#000a}#z-rand{fill:none;stroke:#fff;stroke-width:2.5;vector-effect:non-scaling-stroke}.griffe{position:absolute;width:48px;height:48px;min-height:48px;margin:-24px 0 0 -24px;padding:0;background:none;touch-action:none;display:grid;place-items:center}.griffe::after{content:'';width:22px;height:22px;border-radius:50%;background:var(--akz);border:3px solid #fff;box-shadow:0 1px 6px #000a}
+#z-lupe{position:absolute;top:8px;width:120px;height:120px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 14px #000a;display:none;pointer-events:none;z-index:3}
+#z-ganz{margin:0}#d-schnitt .paar{margin-top:10px}
+/* Ultra-Violett-Metallic: immer dunkel, Lichtbögen von Blau über Violett bis Koralle */
+:root[data-stil=uv]{--kopf:#1a1340;--kb:#3a2f78;--akz:#c79bff;--aki:#1c0c36;--plus:#ff8fae;--dazu:#4be08f;--grund:#0a0820;--karte:#181336;--ink:#f6f1ff;--leise:#b9add9;--sanft:#33246a;--linie:#40347a;--nav:#1f1846;--pult:#060514;--vorn:#0a0820;--marke:#7a4d00;--rot:#ff9b94;--schatten:#000a;--bild:url(kopf-uv.webp);--land:url(land-uv.webp)}
+:root[data-stil=uv] :is(.haupt,#b-dazu,main a.knopf){background:linear-gradient(100deg,#6b2df0,#912be0 55%,#b32bc4);color:#fff;box-shadow:inset 0 0 0 1px #e3b4ff88,0 6px 22px #8a2bff55}
+:root[data-stil=uv] :is(.reiter,#umschalter,.zweier,.jahre) :is([aria-selected=true],[aria-pressed=true]){background:linear-gradient(100deg,#d2446f,#bf37b4 50%,#7f3cf0);color:#fff;box-shadow:inset 0 0 0 1px #ffc3d3aa}
+:root[data-stil=uv] :is(.reiter,#treffer.bilder>li>button,.ordner li,#dabei li,#fristen li,.sucht #treffer.dokumente>li,dialog){box-shadow:inset 0 0 0 1px #6f58b866}
+:root[data-stil=uv] .reiter{box-shadow:inset 0 0 0 1px #8f7be0aa,0 8px 26px #000a}
+:root[data-stil=uv] .rund,:root[data-stil=uv] #a-text{background:#2b2160cc;box-shadow:inset 0 0 0 1px #8f7be088}
+:root[data-stil=uv] #a-blatt{background:linear-gradient(#251d50,#181336 60%);box-shadow:inset 0 1px 0 #a68cff99,0 -6px 24px #000a}
+:root[data-stil=uv] .kachel{background:linear-gradient(140deg,color-mix(in srgb,var(--ton) 78%,#a03cff),color-mix(in srgb,var(--ton) 45%,#160f3a));box-shadow:inset 0 0 0 1px #ffffff33}
+:root[data-stil=uv] #b-filter{background:#e9defc}
+/* Jahreszeiten: app.js setzt data-zeit nach dem Kalender */
+:root[data-zeit=fruehling]{--kopf:light-dark(#2c6b36,#16301b);--kb:light-dark(#4f8a55,#2f5236);--akz:light-dark(#2f7030,#9fdc8f);--aki:light-dark(#fff,#0e2410);--plus:light-dark(#e87fa4,#f29dbb);--dazu:light-dark(#2f7030,#7fcf73);--grund:light-dark(#f5faf0,#101a11);--karte:light-dark(#fff,#1b2a1c);--ink:light-dark(#1b2e1b,#f1f8ee);--leise:light-dark(#4f6650,#aac3a8);--sanft:light-dark(#dcefd2,#2c4a2d);--linie:light-dark(#d0e2c6,#2f4530);--nav:light-dark(#fff,#223a24);--pult:light-dark(#d9e6d0,#070c07);--vorn:light-dark(#e4f1da,#1c2c1d)}
+:root[data-zeit=sommer]{--kopf:light-dark(#0a5a86,#082c42);--kb:light-dark(#2f7ca4,#1d4c66);--akz:light-dark(#0a6590,#6fcbf0);--aki:light-dark(#fff,#04222f);--plus:light-dark(#ffb52e,#ffc14d);--dazu:light-dark(#0a6590,#6fcbf0);--grund:light-dark(#fbf8ee,#0b1a24);--karte:light-dark(#fff,#142a37);--ink:light-dark(#12303f,#eef8fc);--leise:light-dark(#4d6673,#a3c0ce);--sanft:light-dark(#d8eef8,#1c4458);--linie:light-dark(#e3dcc4,#234556);--nav:light-dark(#fff,#17364a);--pult:light-dark(#e6e2d2,#050d13);--vorn:light-dark(#fdf0cf,#2c2514)}
+:root[data-zeit=herbst]{--kopf:light-dark(#74300d,#341a0b);--kb:light-dark(#9c5a34,#5c3820);--akz:light-dark(#9a430f,#f5ab6d);--aki:light-dark(#fff,#2d1402);--plus:light-dark(#e79a2f,#f0b357);--dazu:light-dark(#9a430f,#f5ab6d);--grund:light-dark(#fdf7f0,#1a120c);--karte:light-dark(#fff,#2b1e15);--ink:light-dark(#3a2010,#fbf2e9);--leise:light-dark(#73553f,#cdb29d);--sanft:light-dark(#f8e2cd,#4b301c);--linie:light-dark(#ecd6c1,#49321f);--nav:light-dark(#fff,#3a2617);--pult:light-dark(#ecdccc,#0d0805);--vorn:light-dark(#fbe9d3,#2c1c12)}
+:root[data-zeit=winter]{--kopf:light-dark(#1c4a85,#0e2340);--kb:light-dark(#4570a6,#2b4a72);--akz:light-dark(#24589c,#9cc4f5);--aki:light-dark(#fff,#0a2140);--plus:light-dark(#7db4f0,#8fbdf0);--dazu:light-dark(#24589c,#9cc4f5);--grund:light-dark(#f3f7fc,#0c1625);--karte:light-dark(#fff,#172538);--ink:light-dark(#152a44,#eff5fc);--leise:light-dark(#4e6480,#a8bdd6);--sanft:light-dark(#dce9f7,#284363);--linie:light-dark(#ccdcee,#28405e);--nav:light-dark(#fff,#1e3350);--pult:light-dark(#d6e2f0,#060c15);--vorn:light-dark(#f7fafe,#1c2f49)}
+:root[data-zeit]{--di:light-dark(#fff,#0c1a14)}
+/* Bild im Kopf. Oben bleibt er einfarbig, dort liest iOS die Farbe der Leiste mit der Uhr ab */
+:root:is([data-stil=uv],[data-zeit]) header{background:linear-gradient(var(--kopf) 0 calc(var(--kopfrand) + 2px),color-mix(in srgb,var(--kopf) 25%,transparent) calc(var(--kopfrand) + 34px),transparent),var(--bild) center bottom/cover no-repeat var(--kopf)}
+:root:is([data-stil=uv],[data-zeit]) #ende{height:calc(env(safe-area-inset-bottom) + 300px);background:var(--land) center bottom/max(100%,430px) auto no-repeat}
+:root:is([data-stil=uv],[data-zeit]) #leiste{background:linear-gradient(transparent,color-mix(in srgb,var(--vorn) 85%,transparent) 70%)}
+@media(min-width:600px){:root:is([data-stil=uv],[data-zeit]) #ende{max-width:860px;margin:auto;background-size:100% auto;height:420px;-webkit-mask:linear-gradient(90deg,transparent,#000 12% 88%,transparent);mask:linear-gradient(90deg,transparent,#000 12% 88%,transparent)}.geteilt #ende{width:420px;height:300px!important;-webkit-mask:none!important;mask:none!important}}
+[data-stil=uv]>.probe{background:linear-gradient(100deg,#2a1f6a,#7a2be0 45%,#ec48d0 75%,#ff7a86)}[data-stil=uv]>.probe i{background:#c79bff}[data-stil=uv]>.probe i:last-child{background:#ff8fae}
+[data-stil=zeiten]>.probe{background:linear-gradient(90deg,#6fae5a 25%,#ffc93f 25% 50%,#d3692a 50% 75%,#7fa9d8 75%)}[data-stil=zeiten]>.probe i{background:#ffffffcc}[data-stil=zeiten]>.probe i:last-child{background:#ffffffcc}
+/* Blatt am Dokument: Pfeil zeigt, wohin es geht, und es folgt dem Finger */
+.griff{width:auto;height:auto;background:none;display:grid;place-items:center;margin:-2px auto 2px;color:var(--akz)}.griff svg{width:34px;height:20px;stroke-width:3;transition:transform .2s}.zu .griff svg{transform:rotate(180deg)}
+#a-blatt{touch-action:pan-x}#b-rest{touch-action:pan-y}#a-blatt.kehrt{transition:transform .18s ease-out}
+#b-worte button{min-height:36px;padding:0 12px;border-radius:12px;font-size:14.5px;font-weight:600}
+:root[data-zeit=fruehling]{--bild:url(kopf-fruehling.webp);--land:url(land-fruehling.webp)}:root[data-zeit=fruehling][data-dunkel]{--bild:url(kopf-fruehling-nacht.webp);--land:url(land-fruehling-nacht.webp)}
+:root[data-zeit=sommer]{--bild:url(kopf-sommer.webp);--land:url(land-sommer.webp)}:root[data-zeit=sommer][data-dunkel]{--bild:url(kopf-sommer-nacht.webp);--land:url(land-sommer-nacht.webp)}
+:root[data-zeit=herbst]{--bild:url(kopf-herbst.webp);--land:url(land-herbst.webp)}:root[data-zeit=herbst][data-dunkel]{--bild:url(kopf-herbst-nacht.webp);--land:url(land-herbst-nacht.webp)}
+:root[data-zeit=winter]{--bild:url(kopf-winter.webp);--land:url(land-winter.webp)}:root[data-zeit=winter][data-dunkel]{--bild:url(kopf-winter-nacht.webp);--land:url(land-winter-nacht.webp)}
+#e-stile{grid-template-columns:repeat(6,1fr)}#e-stile button{grid-column:span 2}#e-stile button:nth-child(n+4){grid-column:span 3}
