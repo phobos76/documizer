@@ -24,6 +24,13 @@ export async function alle(n) {
   return k.map((name, i) => ({ name, ...v[i] }));
 }
 
+/** [[Name, Zeit]] ohne die Inhalte aufzuheben */
+export const zeiten = n => new Promise((gut, schlecht) => {
+  const erg = [], r = lager(n).openCursor();
+  r.onsuccess = () => { const c = r.result; if (!c) return gut(erg); erg.push([c.key, c.value.zeit || 0]); c.continue(); };
+  r.onerror = () => schlecht(r.error);
+});
+
 /** Zuletzt geöffnete Dokumente behalten, die ältesten weichen. immer: Namen, die davon ausgenommen sind. */
 export async function dateiMerken(name, daten, immer = new Set(), grenze = 150e6) {
   try {

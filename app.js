@@ -16,7 +16,7 @@ const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', stil: '
 const BEREICHE = { dokumente: ['dokument', 'Dokumente'], bilder: ['bild', 'Bilder'], fotos: ['foto', 'Fotos'] };      // Liste: [Art im Index, Reiter]
 
 // Beim Bauen gesetzt. Steht hier und nicht nur in sw.js, damit die Einstellungen zeigen, was wirklich läuft
-const FASSUNG = '27', GEBAUT = '31.12.2026, 14:42';
+const FASSUNG = '28', GEBAUT = '31.12.2026, 16:40';
 let box = null, schluessel = null, tresor = null, einst = { ...VORGABE }, namen = {}, ergebnis = null, gleicht = false, versteckt = 0, geladen = false, neuereFassung = false;
 
 // ---------------------------------------------------------------- Arbeiter
@@ -280,8 +280,8 @@ async function abgleichen() {
       await L.schreiben('werte', 'tresor', neu);
       tresor = neu;
       schluessel = null;
-      auftraege = []; sterne = [];              // die Kennungen der Dokumente gelten mit dem neuen Schlüssel nicht mehr
-      await Promise.all([L.loeschen('werte', 'auftraege'), L.loeschen('werte', 'sterne'), L.loeschen('werte', 'schluessel'), L.loeschen('werte', 'gesicht'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
+      auftraege = []; sterne = []; zuletzt = [];              // die Kennungen der Dokumente gelten mit dem neuen Schlüssel nicht mehr
+      await Promise.all([L.loeschen('werte', 'auftraege'), L.loeschen('werte', 'sterne'), L.loeschen('werte', 'zuletzt'), L.loeschen('werte', 'schluessel'), L.loeschen('werte', 'gesicht'), L.leeren('teile'), L.leeren('dateien'), frage('vergessen')]);
       return passwortFragen();
     }
     await L.schreiben('werte', 'tresor', neu);
@@ -357,7 +357,8 @@ function pcText() {
 }
 function pcZeigen() {
   const [t = '', mehr = ''] = pcText(), m = ergebnis ? modus() : '', l = pc?.laeuft;
-  $('pc').hidden = !t || (m !== 'start' && m !== 'datum');
+  $('pc').hidden = !t || (m !== 'start' && m !== 'datum' && !geteilt());
+  $('pc').dataset.punkt = !l ? pc?.ablegen?.pruefen ? 'achtung' : 'gut' : Date.now() / 1000 - pc.zeit > 240 ? 'alt' : 'gut';
   $('pc-text').textContent = t;
   $('pc-mehr').textContent = mehr;
   $('pc-balken').hidden = !l || l.anteil == null || !t.startsWith('PC:');
@@ -520,17 +521,18 @@ async function zeigen() {
     if (jahr !== '' && !da.includes(jahr)) jahr = da.find(j => j && j <= heute().slice(0, 4)) ?? da[0] ?? '';
     daten = { jahre, docs: await frage('jahr', { jahr }) };
   }
-  const dabei = m === 'start' ? await sterneZeigen() : [], fristen = m === 'start' || m === 'datum' ? await fristenZeigen() : [];
+  // Treffer und Bilder brauchen die ganze Breite. Sonst stehen Fristen und „Immer dabei“ auf dem iPad rechts in der Übersicht
+  const teilen = breit.matches && !bilder && !sucht;
+  const dabei = m === 'start' && !teilen ? await sterneZeigen() : [], fristen = (m === 'start' || m === 'datum') && !teilen ? await fristenZeigen() : [];
   if (nr !== zeigenr) return;
   for (const [b, [k]] of Object.entries(BEREICHE)) {
     $('r-' + b).querySelector('small').textContent = zahl(ergebnis.zahl[k]);
     $('r-' + b).setAttribute('aria-selected', String(einst.bereich === b));
   }
-  // Treffer und Bilder brauchen die ganze Breite, das vorher rechts gezeigte Dokument gehört nicht dazu
-  const teilen = breit.matches && !bilder && !sucht;
   if (blatt && geteilt() && (bilder || sucht)) schliessen();
   document.body.classList.toggle('geteilt', teilen);
   document.body.classList.toggle('sucht', sucht);
+  if (teilen) $('u-pc').append($('pc')); else $('hinweis').before($('pc'));
   $('kopf-haupt').hidden = m === 'ordner';
   $('kopf-ordner').hidden = m !== 'ordner';
   $('umschalter').hidden = m !== 'start' && m !== 'datum';
@@ -550,6 +552,7 @@ async function zeigen() {
   bildSichtStellen();
   stapel();
   nachfuellen();
+  if (teilen) uebersicht().catch(() => {});
 }
 
 function stapel() {
@@ -811,6 +814,7 @@ async function oeffnen(d, reihe = null) {
   $('a-text').hidden = !d.hatText;
   $('a-text').textContent = 'Text';
   $('ansicht').hidden = false;
+  $('leer').inert = true;                    // liegt jetzt unter dem Dokument
   if (!geteilt()) {
     document.body.style.overflow = 'hidden';
     if (!history.state?.dok) { lageMerken(); history.pushState({ ...history.state, dok: 1 }, ''); }
@@ -830,6 +834,7 @@ async function oeffnen(d, reihe = null) {
     if (blatt !== b) return;
     const endung = d.name.split('.').pop().toLowerCase(), typ = ARTEN[endung] || 'application/octet-stream';
     sternGeladen(d);
+    geoeffnet(d).catch(() => {});
     b.datei = new File([daten], d.name, { type: typ });
     $('a-teilen').disabled = false;
     if (endung === 'pdf') await pdfZeigen(b, daten);
@@ -865,10 +870,14 @@ async function bildZeigen(b, url, alt) {
   inhalt.replaceChildren(img);
 }
 
-async function pdfZeigen(b, daten) {
+async function pdfLesen(daten) {
   const pdf = await import('./pdf/pdf.js');
   pdf.GlobalWorkerOptions.workerSrc = new URL('pdf/pdf.worker.js', location.href).href;
-  const auftrag = pdf.getDocument({ data: new Uint8Array(daten.slice(0)), isEvalSupported: false, standardFontDataUrl: new URL('pdf/schriften/', location.href).href });
+  return pdf.getDocument({ data: new Uint8Array(daten.slice(0)), isEvalSupported: false, standardFontDataUrl: new URL('pdf/schriften/', location.href).href });
+}
+
+async function pdfZeigen(b, daten) {
+  const auftrag = await pdfLesen(daten), pdf = await import('./pdf/pdf.js');
   b.aufraeumen.push(() => auftrag.destroy());
   let doc;
   try {
@@ -1003,6 +1012,8 @@ function schliessen() {
   blatt = null;
   $('a-inhalt').replaceChildren();
   $('ansicht').hidden = true;
+  $('leer').inert = false;
+  if (geteilt()) uebersicht().catch(() => {});
   vollStellen(false);
   document.body.style.overflow = '';
   offenMarkieren();
@@ -1328,6 +1339,8 @@ $('d-gesicht').querySelector('form').onsubmit = async e => {
 $('e-puffer').onclick = async () => {
   const bleibt = immer();
   for (const d of await L.alle('dateien')) if (!bleibt.has(d.name)) await L.loeschen('dateien', d.name);
+  await zuletztLeeren();
+  if (ergebnis) zeigen();
   platzZeigen();
   $('e-puffer').textContent = 'Entfernt';
   setTimeout(() => { $('e-puffer').textContent = 'Geöffnete Dokumente entfernen'; }, 1500);
@@ -1342,6 +1355,7 @@ $('x-los').onclick = async () => {
   for (const s of sterne) s.ruht = true;       // erst beim Antippen neu laden
   await sterneMerken();
   await L.leeren('dateien');
+  await zuletztLeeren();
   $('d-raus').close();
   platzZeigen();
   if (ergebnis) zeigen();
@@ -1875,13 +1889,19 @@ async function fristenHolen() {
   return [...l.filter(f => f.n >= 0).sort((a, b) => a.n - b.n), ...l.filter(f => f.n < 0).sort((a, b) => b.n - a.n)];
 }
 
+const fristTag = f => el('span', { className: 'tag' }, String(+f.tag.slice(6)), el('small', { textContent: MONATE[+f.tag.slice(4, 6) - 1].slice(0, 3) }));
+const fristText = f => el('div', {}, el('b', { textContent: fristName(f) }), el('small', { textContent: [wannText(f.n), !f.fest && 'bitte prüfen', f.d.absender || titel(f.d.name, f.d.absender)].filter(Boolean).join(' · ') }));
+function fristSetzen(f, stand, text) {
+  if (auftragGesperrt()) return;
+  auftragGeben(f.d, 'frist', { datum: f.tag, fristart: f.art, stand }, { datum: f.tag, fristart: f.art, stand }, text, 'Der PC hat es schon übernommen. Dort kannst du die Frist in der Suche wieder eintragen.').catch(x => melden(x.message));
+}
+
 async function fristenZeigen() {
   const l = await fristenHolen(), viele = l.length > 4 && !alleFristen, kopf = [el('h2', { textContent: 'Fristen' })];
   if (!l.length) return [];
   if (l.length > 4) kopf.push(el('button', { className: 'mehr', onclick: async () => { alleFristen = !alleFristen; await zeigen(); } }, alleFristen ? 'Weniger' : `Alle ${zahl(l.length)}`, svg(ZEICHEN.pfeil)));
   return [el('div', { className: 'zwischen' }, ...kopf), el('ul', { id: 'fristen' }, ...(viele ? l.slice(0, 4) : l).map(f => {
-    const b = el('button', { onclick: () => fristOeffnen(f) }, el('span', { className: 'tag' }, String(+f.tag.slice(6)), el('small', { textContent: MONATE[+f.tag.slice(4, 6) - 1].slice(0, 3) })),
-      el('div', {}, el('b', { textContent: fristName(f) }), el('small', { textContent: [wannText(f.n), !f.fest && 'bitte prüfen', f.d.absender || titel(f.d.name, f.d.absender)].filter(Boolean).join(' · ') })));
+    const b = el('button', { onclick: () => fristOeffnen(f) }, fristTag(f), fristText(f));
     if (f.fest) { const h = svg('M5 12.500l4.500 4.500L19 7.500'); h.removeAttribute('aria-hidden'); h.setAttribute('role', 'img'); h.setAttribute('aria-label', 'bestätigt'); b.append(h); }
     return el('li', { className: f.n < 0 ? 'vorbei' : '' }, b);
   }))];
@@ -1894,11 +1914,7 @@ function fristOeffnen(f) {
   $('t-beleg').textContent = f.beleg ? `Steht im Dokument: „${f.beleg}“` : '';
   $('t-ki').hidden = $('t-pruefen').hidden = f.fest;
   const zu = () => $('d-frist').close();
-  const setzen = (stand, text) => () => {
-    if (auftragGesperrt()) return zu();
-    zu();
-    auftragGeben(f.d, 'frist', { datum: f.tag, fristart: f.art, stand }, { datum: f.tag, fristart: f.art, stand }, text, 'Der PC hat es schon übernommen. Dort kannst du die Frist in der Suche wieder eintragen.').catch(x => melden(x.message));
-  };
+  const setzen = (stand, text) => () => { zu(); fristSetzen(f, stand, text); };
   $('t-oeffnen').onclick = () => { zu(); oeffnen(f.d); };
   $('t-kalender').onclick = () => inKalender(f).catch(x => melden(x.message));
   $('t-fest').onclick = setzen('fest', 'Bestätigt.');
@@ -1928,6 +1944,113 @@ async function inKalender(f) {
   const url = URL.createObjectURL(datei);
   el('a', { href: url, download: datei.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// ---------------------------------------------------------------- Übersicht auf dem iPad
+
+// Quer gehalten steht rechts, solange kein Dokument offen ist: was der PC tut, Fristen, zuletzt Geöffnetes und „Immer dabei“.
+// Gemerkt werden nur Kennungen wie bei den Sternen. Die Vorschaubilder entstehen aus dem, was schon auf dem Gerät liegt, und bleiben im Arbeitsspeicher.
+const ZULETZT = 24;
+let zuletzt = null, uebersichtnr = 0, uebersichtstand = '';
+const kleinbilder = new Map();               // Inhalt -> Bildadresse, '' heißt: keine Vorschau möglich
+
+const zuletztMerken = () => L.schreiben('werte', 'zuletzt', zuletzt);
+async function geoeffnet(d) {
+  if (!d.id || !d.datei || d.holen) return;
+  zuletzt = [{ id: d.id, datei: d.datei }, ...(zuletzt || []).filter(z => z.id !== d.id && z.datei !== d.datei)].slice(0, ZULETZT);
+  await zuletztMerken();
+}
+async function zuletztLeeren() { zuletzt = []; kleinbilder.forEach(u => u && URL.revokeObjectURL(u)); kleinbilder.clear(); await zuletztMerken(); }
+
+async function uebersicht() {
+  if (!breit.matches || !ergebnis) return;
+  const nr = ++uebersichtnr;
+  // Beim ersten Mal mit dem beginnen, was auf dem Gerät liegt
+  if (!zuletzt) { zuletzt = (await L.zeiten('dateien').catch(() => [])).filter(([k]) => k.startsWith('d/')).sort((a, b) => b[1] - a[1]).slice(0, ZULETZT).map(([k]) => ({ id: '', datei: k.slice(2) })); await zuletztMerken(); }
+  const fristen = await fristenHolen(), da = new Set((await L.namen('dateien')).filter(n => n.startsWith('d/')).map(n => n.slice(2)));
+  const docs = zuletzt.length ? (await frage('sterne', { liste: zuletzt })).map(([, d]) => d).filter(d => d && da.has(d.datei)) : [];
+  if (nr !== uebersichtnr) return;
+  const feld = $('leer'), breite = innerWidth - 420 - 48, hoch = innerHeight > 950, spalten = Math.max(3, Math.floor((breite + 14) / 172)), reihen = (fristen.length ? 1 : 2) + hoch;
+  const docsHier = docs.slice(0, spalten * reihen), breitDabei = breite > 640 ? 3 : 2, dabei = sterndoks.slice(0, alleSterne ? Infinity : breitDabei * reihen), fristHier = fristen.slice(0, alleFristen ? Infinity : hoch ? 5 : 3);
+  $('u-tag').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const etwas = docsHier.length || dabei.length || fristHier.length;
+  // Nur neu aufbauen, wenn sich etwas geändert hat, sonst blinkt es
+  const stand = JSON.stringify([fristHier.map(f => [f.d.id, f.tag, f.art, f.text, f.fest, f.n]), fristen.length, docsHier.map(d => [d.id, d.datei, d.name, d.absender]), dabei.map(d => [d.id, d.name, d.absender, d.person]), sterndoks.length, spalten, alleFristen, alleSterne, namen]);
+  if (stand === uebersichtstand) return;
+  uebersichtstand = stand;
+  const mehr = (an, n, um) => el('button', { className: 'mehr', onclick: async () => { um(); await zeigen(); } }, an ? 'Weniger' : `Alle ${zahl(n)}`, svg(ZEICHEN.pfeil));
+  const kopf = (text, knopf) => el('div', { className: 'zwischen' }, el('h2', { textContent: text }), ...(knopf ? [knopf] : []));
+  const teile = [];
+  if (fristHier.length) teile.push(kopf('Fristen', fristen.length > (hoch ? 5 : 3) && mehr(alleFristen, fristen.length, () => { alleFristen = !alleFristen; })), el('ul', { id: 'u-fristen' }, ...fristHier.map(f => {
+    const kalender = el('button', { className: 'u-kalender', ariaLabel: `${fristName(f)} in den Kalender`, onclick: () => inKalender(f).catch(x => melden(x.message)) }, svg('M5 5h14v15H5zM5 10h14M9 3v4M15 3v4M12 12.500v5M9.500 15h5'));
+    const tun = f.fest ? el('button', { className: 'haupt', textContent: 'Erledigt', ariaLabel: `${fristName(f)} erledigt`, onclick: () => fristSetzen(f, 'erledigt', 'Erledigt.') })
+      : el('button', { textContent: 'Prüfen', ariaLabel: `${fristName(f)} prüfen`, onclick: () => fristOeffnen(f) });      // Vorschläge der KI erst bestätigen
+    return el('li', { className: f.n < 0 ? 'vorbei' : '' }, el('button', { className: 'u-frist', onclick: () => fristOeffnen(f) }, fristTag(f), fristText(f)), kalender, tun);
+  })));
+  if (docsHier.length) {
+    const l = el('ul', { id: 'u-zuletzt' }, ...docsHier.map(d => {
+      const bild = el('span', { className: 'u-bild' }, typbild(d.name));
+      bild.d = d;
+      kleinbildSetzen(bild);
+      return el('li', {}, el('button', { onclick: () => oeffnen(d) }, bild, el('b', { textContent: titel(d.name, d.absender) }), el('small', { textContent: d.absender || infoZeile(d) })));
+    }));
+    l.style.gridTemplateColumns = `repeat(${spalten},minmax(0,1fr))`;
+    teile.push(kopf('Zuletzt geöffnet'), l);
+  }
+  if (dabei.length) {
+    const l = el('ul', { id: 'u-dabei' }, ...dabei.map(d => el('li', {}, el('button', { onclick: () => oeffnen(d) }, svg(ZEICHEN.stern), el('span', {}, el('b', { textContent: titel(d.name, d.absender) }), el('small', { textContent: [namen[d.person] || d.person, d.absender].filter(Boolean).join(' · ') || datumText(d) }))))));
+    l.style.gridTemplateColumns = `repeat(${breitDabei},minmax(0,1fr))`;
+    teile.push(kopf('Immer dabei', sterndoks.length > breitDabei * reihen && mehr(alleSterne, sterndoks.length, () => { alleSterne = !alleSterne; })), l);
+  }
+  feld.classList.toggle('nichts', !etwas);
+  $('u-inhalt').replaceChildren(...teile, el('p', { className: 'u-tipp', textContent: 'Tippst du auf ein Dokument, erscheint es hier.' }));
+  kleinbilderMalen(nr).catch(() => {});
+}
+
+let weitenuhr = 0;
+addEventListener('resize', () => { clearTimeout(weitenuhr); weitenuhr = setTimeout(() => { if (schluessel && geteilt() && !blatt) uebersicht().catch(() => {}); }, 200); });
+
+function kleinbildSetzen(feld) {
+  const url = kleinbilder.get(feld.d.datei);
+  if (url) feld.replaceChildren(el('img', { src: url, alt: '' }));
+}
+
+/** Nacheinander und erst, wenn sonst nichts zu tun ist. Lädt nie etwas herunter. */
+async function kleinbilderMalen(nr) {
+  await new Promise(f => setTimeout(f, 250));
+  for (const feld of document.querySelectorAll('#u-zuletzt .u-bild')) {
+    const { d } = feld;
+    if (nr !== uebersichtnr || blatt || document.hidden) return;
+    if (kleinbilder.has(d.datei)) { kleinbildSetzen(feld); continue; }
+    let url = '';
+    try { url = await kleinbild(d); } catch { /* dann bleibt der Dateityp stehen */ }
+    while (kleinbilder.size >= 40) { const [k, u] = kleinbilder.entries().next().value; if (u) URL.revokeObjectURL(u); kleinbilder.delete(k); }
+    kleinbilder.set(d.datei, url);
+    kleinbildSetzen(feld);
+  }
+}
+async function kleinbild(d) {
+  const hier = await L.lesen('dateien', 'd/' + d.datei), endung = d.name.split('.').pop().toLowerCase(), typ = ARTEN[endung] || '';
+  if (!hier || hier.groesse > 25e6 || (endung !== 'pdf' && !typ.startsWith('image/'))) return '';
+  const daten = await T.datei(schluessel, 'd/' + d.datei, hier.daten), breite = 360, c = el('canvas');
+  const fertig = () => new Promise(gut => c.toBlob(b => { c.width = c.height = 0; gut(b ? URL.createObjectURL(b) : ''); }, 'image/jpeg', .85));
+  if (endung !== 'pdf') {
+    const url = URL.createObjectURL(new Blob([daten], { type: typ })), img = el('img', { src: url });
+    try {
+      await img.decode();
+      c.width = breite; c.height = Math.round(breite * Math.min(1.5, img.naturalHeight / img.naturalWidth));
+      const f = Math.max(c.width / img.naturalWidth, c.height / img.naturalHeight), w = img.naturalWidth * f, h = img.naturalHeight * f;
+      c.getContext('2d').drawImage(img, (c.width - w) / 2, 0, w, h);
+    } finally { URL.revokeObjectURL(url); }
+    return fertig();
+  }
+  const auftrag = await pdfLesen(daten);
+  try {
+    const seite = await (await auftrag.promise).getPage(1), sicht = seite.getViewport({ scale: breite / seite.getViewport({ scale: 1 }).width });
+    c.width = breite; c.height = Math.min(Math.round(sicht.height), breite * 1.5);
+    await seite.render({ canvasContext: c.getContext('2d'), viewport: sicht }).promise;
+    return await fertig();
+  } finally { auftrag.destroy(); }
 }
 
 // ---------------------------------------------------------------- Speicherplatz
@@ -1994,6 +2117,7 @@ async function los() {
   tresor = (await L.lesen('werte', 'tresor')) || null;
   auftraege = ((await L.lesen('werte', 'auftraege')) || []).map(a => ({ art: 'archivieren', ...a }));      // bis Fassung 21 gab es nur diese Art
   sterne = (await L.lesen('werte', 'sterne')) || [];
+  zuletzt = (await L.lesen('werte', 'zuletzt')) || null;
   if (zugang?.rechte) darfAblegen = zugang.rechte.includes('files.content.write');
   if (zugang) { box = new D.Dropbox(zugang.appKey, zugang.dauertoken); return weiter(); }
   // iPads geben sich in Safari als Mac aus, haben aber einen Touchscreen
