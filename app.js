@@ -15,6 +15,8 @@ const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', stil: '
 
 const BEREICHE = { dokumente: ['dokument', 'Dokumente'], bilder: ['bild', 'Bilder'], fotos: ['foto', 'Fotos'] };      // Liste: [Art im Index, Reiter]
 
+// Beim Bauen gesetzt. Steht hier und nicht nur in sw.js, damit die Einstellungen zeigen, was wirklich läuft
+const FASSUNG = '27', GEBAUT = '31.12.2026, 14:42';
 let box = null, schluessel = null, tresor = null, einst = { ...VORGABE }, namen = {}, ergebnis = null, gleicht = false, versteckt = 0, geladen = false, neuereFassung = false;
 
 // ---------------------------------------------------------------- Arbeiter
@@ -309,6 +311,7 @@ async function abgleichen() {
     }
     await L.schreiben('werte', 'stand', Date.now());
     await standZeigen();
+    pcLesen();
     if (!geladen) lage('Documizer hat noch keine Dokumente abgelegt, oder Dropbox überträgt sie noch.');
   } catch (e) {
     if (e instanceof D.NeuAnmelden) return anmelden(e);
@@ -319,6 +322,46 @@ async function abgleichen() {
     $('b-neu').disabled = false;
     $('b-neu').classList.remove('dreht');
   }
+}
+
+// ---------------------------------------------------------------- Was der PC gerade tut
+
+/** Der PC legt bei langen Vorgängen etwa jede Minute Zahlen ab, siehe app_melden in vorgaenge.py. Dateinamen stehen nicht darin. */
+let pc = null, pcUhr = 0, pcBekannt = false;
+async function pcLesen() {
+  clearTimeout(pcUhr);
+  if (!schluessel || !box || document.hidden) return;
+  try {
+    const daten = await box.datei('/s/status.dok');
+    pc = JSON.parse(new TextDecoder().decode(await T.datei(schluessel, 's/status', daten)));
+    pcBekannt = true;
+  } catch (e) {
+    if (e instanceof D.Fehlt) { pc = null; pcBekannt = false; }      // sonst offline oder gerade nicht lesbar: beim Bisherigen bleiben
+  }
+  pcZeigen();
+  clearTimeout(pcUhr);
+  if (pcBekannt) pcUhr = setTimeout(pcLesen, pc?.laeuft ? 30000 : 90000);
+}
+/** [Überschrift, Einzelheiten] */
+function pcText() {
+  if (!pc) return [];
+  const alt = Date.now() / 1000 - pc.zeit, l = pc.laeuft, a = pc.ablegen || {}, da = (a.bereit || 0) + (a.pruefen || 0);
+  if (l && alt < 6 * 3600) {
+    const min = l.rest != null && Math.max(1, Math.round((l.rest - alt) / 60));
+    const rest = alt > 240 ? `zuletzt gemeldet um ${new Date(pc.zeit * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`
+      : min ? (min < 60 ? `noch etwa ${min} Min.` : `noch etwa ${Math.floor(min / 60)} Std. ${min % 60} Min.`) : '';
+    return [`PC: ${l.titel.replace(': ', ', ')}`, [l.zahl ? `${zahl(l.zahl[0])} von ${zahl(l.zahl[1])}` : l.anteil ? `${Math.round(l.anteil * 100)} %` : '', rest].filter(Boolean).join(', ') || 'läuft'];
+  }
+  if (!da || alt > 14 * 86400) return [];
+  return [`Am PC ${da === 1 ? 'wartet 1 Datei' : `warten ${zahl(da)} Dateien`} auf dich`, 'In „Ablegen“' + (a.pruefen ? `, ${zahl(a.pruefen)} davon zu prüfen` : ', fertig zum Bestätigen')];
+}
+function pcZeigen() {
+  const [t = '', mehr = ''] = pcText(), m = ergebnis ? modus() : '', l = pc?.laeuft;
+  $('pc').hidden = !t || (m !== 'start' && m !== 'datum');
+  $('pc-text').textContent = t;
+  $('pc-mehr').textContent = mehr;
+  $('pc-balken').hidden = !l || l.anteil == null || !t.startsWith('PC:');
+  $('pc-balken').firstElementChild.style.width = Math.round((l?.anteil || 0) * 100) + '%';
 }
 
 let ausstehend = 0;                           // so viele Dokumente muss Documizer noch ablegen
@@ -341,8 +384,8 @@ async function suchen(nachOben = true) {
   if (!geladen) return;
   const nr = ++suchnr, von = datumLesen($('f-von').value, false), bis = datumLesen($('f-bis').value, true);
   $('f-hinweis').classList.toggle('fehler', von === null || bis === null);
-  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), worte: $('f-wort').value.split(',').map(w => w.trim()).filter(Boolean), ordner: ordnerwahl, ganz: $('f-ganz').checked, nurName: $('f-name').checked, archiv: $('f-archiv').checked || imArchiv(ordnerwahl), von: von || '', bis: bis || '' };
-  const aktiv = [filter.person, filter.absender, filter.worte.length, filter.ordner, filter.von || filter.bis, filter.ganz, filter.nurName, $('f-archiv').checked, $('f-sortierung').value].filter(Boolean).length;
+  const filter = { stufe: einst.stufe, person: $('f-person').value, absender: $('f-absender').value.trim(), worte: $('f-wort').value.split(',').map(w => w.trim()).filter(Boolean), ordner: ordnerwahl, ganz: $('f-ganz').checked, nurName: $('f-name').checked, archiv: $('f-archiv').value || (imArchiv(ordnerwahl) ? 'auch' : ''), von: von || '', bis: bis || '' };
+  const aktiv = [filter.person, filter.absender, filter.worte.length, filter.ordner, filter.von || filter.bis, filter.ganz, filter.nurName, $('f-archiv').value, $('f-sortierung').value].filter(Boolean).length;
   $('f-zahl').textContent = aktiv || '';
   $('b-filter').setAttribute('aria-label', aktiv ? `Filter, ${aktiv} aktiv` : 'Filter');
   $('b-filter').classList.toggle('an', !!aktiv);
@@ -363,7 +406,7 @@ function lageText() {
   if (!sucht) return '';
   const e = ergebnis, liste = e[einst.bereich], n = e.zahl[BEREICHE[einst.bereich][0]];
   if (e.unbekannt.length) return `„${e.unbekannt[0]}“ kommt ${$('f-name').checked ? 'in keinem Dateinamen' : 'nirgends'} vor.` + ($('f-name').checked ? ' Im Filter ist „Nur im Dateinamen“ eingeschaltet.' : '') + ($('f-ganz').checked ? ' Im Filter ist „Nur ganze Wörter“ eingeschaltet.' : einst.stufe < 3 ? ' Im Filter kannst du ähnliche Schreibweisen weiter fassen.' : '');
-  if (!n) return 'Nichts gefunden.' + ($('f-name').checked ? ' Im Filter ist „Nur im Dateinamen“ eingeschaltet.' : '');
+  if (!n) return ($('f-archiv').value === 'nur' ? 'Im Archiv nichts gefunden.' : 'Nichts gefunden.') + ($('f-name').checked ? ' Im Filter ist „Nur im Dateinamen“ eingeschaltet.' : '');
   return [liste.length < n ? `Die ersten ${liste.length} von ${zahl(n)}` : `${zahl(n)} Treffer`, e.aehnlich.length ? 'Auch gesucht: ' + e.aehnlich.slice(0, 6).join(', ') + (e.aehnlich.length > 6 ? ' …' : '') : ''].filter(Boolean).join('. ');
 }
 
@@ -450,6 +493,7 @@ function filterZeigen(f, arten = []) {
   const marke = (text, weg) => el('button', { type: 'button', ariaLabel: `Filter ${text} entfernen`, onclick: () => { weg(); spaeter(0); } }, el('span', { textContent: text }), svg(ZEICHEN.weg));
   const l = [f.ordner && marke(ordnername(f.ordner), () => ordnerStellen('')), f.person && marke(f.person === '-' ? 'Ohne Person' : namen[f.person] || f.person, () => { $('f-person').value = ''; }),
     ...(f.worte || []).map(w => marke('Schlagwort: ' + w, () => { $('f-wort').value = f.worte.filter(x => x !== w).join(', '); })),
+    $('f-archiv').value && marke($('f-archiv').value === 'nur' ? 'Nur Archiv' : 'Mit Archiv', () => { $('f-archiv').value = ''; }),
     ...arten.map(t => marke((t[0] === '-' ? 'Nicht: ' : 'Typ: ') + t.replace('-', '').toUpperCase(), () => typWeg(t)))].filter(Boolean);
   $('f-marken').replaceChildren(...l);
   $('f-marken').hidden = !l.length;
@@ -500,6 +544,7 @@ async function zeigen() {
   else if (m === 'datum') { liste = nachTagen(daten.docs); bauen = tagZeile; }
   else { liste = m === 'start' ? daten.neueste : daten.docs; bauen = d => dokZeile(d, typbild(d.name), m === 'ordner' && darin ? [datumText(d), d.ordner !== pfad && ordnername(d.ordner), d.absender].filter(Boolean).join(' · ') : infoZeile(d, false)); }
   archivHinweis(m);
+  pcZeigen();
   gezeigt = 0;
   lage(m === 'treffer' ? lageText() || (liste.length ? '' : 'Hier gibt es noch nichts.') : m === 'datum' && !jahr && !liste.length ? 'Alle Dokumente haben ein Datum.' : '');
   bildSichtStellen();
@@ -538,7 +583,7 @@ function dokZeile(d, links, info) {
   if (p) zeile.append(el('p', {}, markiert(p, d.marken)));
   const li = el('li', {}, b), i = infoKnopf(d);
   li.dataset.id = d.id;
-  li.classList.toggle('archiviert', !!d.archiv);
+  li.classList.toggle('archiviert', !!d.archiv && $('f-archiv').value !== 'nur');
   if (i) { li.classList.add('mit-info'); li.append(i); }
   return li;
 }
@@ -549,7 +594,7 @@ function bildZeile(d) {
   if (d.vorschau) bildSicht.observe(r);
   const li = el('li', {}, el('button', { onclick: () => oeffnen(d, liste) }, r, el('b', {}, markiert(text, d.marken)), el('small', { textContent: [d.archiv && 'Archiv', datumText(d), namen[d.person] || d.person].filter(Boolean).join(' · ') })));
   li.dataset.id = d.id;
-  li.classList.toggle('archiviert', !!d.archiv);
+  li.classList.toggle('archiviert', !!d.archiv && $('f-archiv').value !== 'nur');
   return li;
 }
 
@@ -1215,8 +1260,8 @@ for (const s of ['ordner', 'datum']) $('s-' + s).onclick = async () => { einst.s
 /** Vom App-Symbol aus: alles zurück auf Anfang. */
 async function heim() {
   $('d-filter').querySelectorAll('input:not([type=checkbox])').forEach(f => { f.value = ''; });
-  $('f-person').value = $('f-sortierung').value = $('frage').value = '';
-  $('f-ganz').checked = $('f-name').checked = $('f-archiv').checked = false;
+  $('f-person').value = $('f-sortierung').value = $('f-archiv').value = $('frage').value = '';
+  $('f-ganz').checked = $('f-name').checked = false;
   $('b-leeren').hidden = true;
   ordnerStellen('');
   if (blatt) schliessen();
@@ -1238,8 +1283,8 @@ for (const x of document.querySelectorAll('dialog .x')) x.onclick = () => x.clos
 for (const d of document.querySelectorAll('dialog:not(#d-abmelden):not(#d-schnitt)')) d.onclick = e => { if (e.target === d) d.close(); };
 for (const id of ['f-person', 'f-sortierung', 'f-ganz', 'f-name', 'f-archiv']) $(id).onchange = () => spaeter(0);
 for (const id of ['f-absender', 'f-wort', 'f-von', 'f-bis']) $(id).oninput = () => spaeter(300);
-$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-wort', 'f-von', 'f-bis', 'f-sortierung']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = $('f-name').checked = $('f-archiv').checked = false; spaeter(0); };
-$('b-archivtreffer').onclick = () => { $('f-archiv').checked = true; spaeter(0); };
+$('f-leeren').onclick = () => { for (const id of ['f-person', 'f-absender', 'f-wort', 'f-von', 'f-bis', 'f-sortierung', 'f-archiv']) $(id).value = ''; ordnerStellen(''); $('f-ganz').checked = $('f-name').checked = false; spaeter(0); };
+$('b-archivtreffer').onclick = () => { $('f-archiv').value = 'auch'; spaeter(0); };
 $('b-neu').onclick = abgleichen;
 $('f-stufe').onchange = () => { einst.stufe = +$('f-stufe').value; sichern(); spaeter(0); };
 $('e-sperre').onchange = async () => {
@@ -1908,7 +1953,7 @@ async function platzZeigen() {
 document.addEventListener('visibilitychange', async () => {
   if (!document.hidden && einst.stil === 'zeiten' && document.documentElement.dataset.zeit !== jahreszeit()) faerben();
   if (document.hidden) { versteckt = Date.now(); auftraegeSenden(false, true); return; }
-  if (schluessel) schmuecken();
+  if (schluessel) { schmuecken(); if (pcBekannt) pcLesen(); }
   if (!schluessel || $('d-dazu').open) return;      // nach dem Fotografieren nicht neu laden, sonst wären die Seiten weg
   const weg = versteckt ? Date.now() - versteckt : 0;      // 0: die App war noch gar nicht im Hintergrund, seit sie läuft
   versteckt = 0;
@@ -1933,6 +1978,7 @@ async function los() {
   einst.sperre ||= '';
   if (!BEREICHE[einst.bereich]) einst.bereich = 'dokumente';
   faerben();
+  $('fassung').textContent = `Fassung ${FASSUNG} vom ${GEBAUT} Uhr`;
   symbolStellen(einst.symbol);
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) {

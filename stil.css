@@ -200,3 +200,7 @@ html:has(#suche:not([hidden])),html:has(#suche:not([hidden])) body{height:100%;o
 #a-inhalt,#b-rest{overscroll-behavior:contain}.jahre{overscroll-behavior-x:contain}
 /* Geteilte Ansicht: der Verlauf hinter der Leiste gehört nur unter die Liste, nicht über das Dokument */
 :root:is([data-stil=uv],[data-zeit]) .geteilt #leiste{background:none}
+/* Was der PC gerade tut */
+#pc{display:flex;align-items:center;gap:12px;margin:14px 20px 0;padding:10px 14px;border-radius:14px;background:var(--karte);font-size:14px;line-height:1.35}#pc[hidden]{display:none}#pc>svg{flex:none;width:20px;height:20px;color:var(--akz)}#pc>div{flex:1;min-width:0}
+#pc b{display:block;font-size:15px}#pc small{display:block;font-size:13.5px;color:var(--leise)}
+#pc-balken{height:5px;margin-top:7px;border-radius:3px;background:var(--sanft);overflow:hidden}#pc-balken[hidden]{display:none}#pc-balken i{display:block;height:100%;border-radius:3px;background:var(--akz);transition:width .4s}

@@ -305,6 +305,7 @@ export class Index {
     const alle = new Set(marken.flatMap(m => [...m]));
     for (const nr of nummern) {
       const { text, synonyme, vorher, ...d } = this.docs[nr];
+      if (archiv === 'nur' && !d.archiv) continue;
       if (d.archiv && !archiv) { erg.archiv[d.art]++; continue; }      // nur zählen, damit die App darauf hinweisen kann
       erg.zahl[d.art]++;
       const liste = erg[{ bild: 'bilder', foto: 'fotos' }[d.art] || 'dokumente'];
