@@ -16,7 +16,7 @@ const VORGABE = { stufe: 1, farbe: '', sperre: '', bereich: 'dokumente', stil: '
 const BEREICHE = { dokumente: ['dokument', 'Dokumente'], bilder: ['bild', 'Bilder'], fotos: ['foto', 'Fotos'] };      // Liste: [Art im Index, Reiter]
 
 // Beim Bauen gesetzt. Steht hier und nicht nur in sw.js, damit die Einstellungen zeigen, was wirklich läuft
-const FASSUNG = '28', GEBAUT = '31.12.2026, 16:40';
+const FASSUNG = '29', GEBAUT = '01.01.2027, 22:37';
 let box = null, schluessel = null, tresor = null, einst = { ...VORGABE }, namen = {}, ergebnis = null, gleicht = false, versteckt = 0, geladen = false, neuereFassung = false;
 
 // ---------------------------------------------------------------- Arbeiter

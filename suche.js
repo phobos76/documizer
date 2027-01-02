@@ -2,6 +2,7 @@
 const WORT = /[\p{L}\p{N}]+/gu;
 const NUR_ASCII = /^[\x00-\x7f]*$/;
 const GEWICHT = [8, 3, 1, 5, 2];         // Name, Ordner, Inhalt, Beschreibung, Schlagwörter
+const MIN_TEIL = 4, NAH = 4;             // zerlegte Suchwörter: Buchstaben je Teil; so viele Wörter dürfen im Text höchstens dazwischenstehen
 const OHNE_SCHLAGWORTE = 4;              // „Nur ganze Wörter“ und Wortfolgen sehen nur die ersten vier Felder
 
 export function falten(t) {
@@ -165,13 +166,14 @@ export class Index {
     this.schnitt = summe / Math.max(1, this.docs.length);
     this.worte = [...this.verzeichnis.keys()];
     this.klaenge = null;
+    this.zerlegtes = new Map();
   }
 
   /** Derselbe Bestand, aber es zählen nur die Dateinamen. */
   nurNamen() {
     if (!this.namen) {
       this.namen = Object.create(Index.prototype);
-      Object.assign(this.namen, { docs: this.docs, arten: this.arten, nach: this.nach, nurName: true });
+      Object.assign(this.namen, { docs: this.docs, arten: this.arten, nach: this.nach, alle: this.verzeichnis, nurName: true });
       this.namen.aufbauen();
     }
     return this.namen;
@@ -185,6 +187,44 @@ export class Index {
   genau(wort) {
     if (wort.length < 3) return this.verzeichnis.has(wort) ? [wort] : [];
     return this.worte.filter(w => w.includes(wort)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).slice(0, 400);
+  }
+
+  /** „zaehlerstand“ -> [[[zaehler, wasserzaehler, …], [stand, …]]], wenn es beide Teile für sich gibt. Wie am PC. */
+  zerlegt(wort) {
+    const erg = [], da = this.alle || this.verzeichnis;      // ob es ein Wort für sich gibt, entscheidet der ganze Index
+    if (wort.length < 2 * MIN_TEIL || !/^\p{L}+$/u.test(wort)) return erg;
+    for (let i = MIN_TEIL; i <= wort.length - MIN_TEIL && erg.length < 3; i++) {
+      let a = wort.slice(0, i);
+      const b = wort.slice(i);
+      if (!da.has(b)) continue;
+      if (!da.has(a)) a = i > MIN_TEIL && a.endsWith('s') && da.has(a.slice(0, -1)) ? a.slice(0, -1) : '';      // Fugen-s: „versicherungsnummer“
+      if (a) erg.push([a, b].map(t => [t, ...this.worte.filter(w => w !== t && !w.includes(wort) && (w.startsWith(t) || w.endsWith(t))).sort((x, y) => x.length - y.length || (x < y ? -1 : 1)).slice(0, 300)]));
+    }
+    return erg;
+  }
+
+  /** Dokumente, in denen beide Teile im Namen stehen oder im Text nah beieinander: Nummer -> gewichtete Häufigkeit */
+  beisammen([a, b]) {
+    const k = a[0] + ' ' + b[0];
+    if (this.zerlegtes.has(k)) return this.zerlegtes.get(k);
+    const erg = new Map(), mengen = [a, b].map(l => new Set(l)), nah = [a, b].map(l => new Set(l.slice(0, 6)));
+    const nummern = l => { const m = new Set(); for (const w of l) { const v = this.verzeichnis.get(w) || []; for (let i = 0; i < v.length; i += 2) m.add(v[i]); } return m; };
+    const zweite = nummern(b);
+    for (const nr of nummern(a)) {
+      if (!zweite.has(nr)) continue;
+      const f = this.felder(this.docs[nr]), name = worte(f[0]);
+      if (mengen.every(m => name.some(w => m.has(w)))) { erg.set(nr, GEWICHT[0]); continue; }
+      if (this.nurName) continue;
+      let x = -99, y = -99, i = 0;
+      for (const m of f[2].matchAll(WORT)) {
+        if (nah[0].has(m[0])) x = i;
+        if (nah[1].has(m[0])) y = i;
+        if (x >= 0 && y >= 0 && x !== y && Math.abs(x - y) <= NAH + 1) { erg.set(nr, GEWICHT[2]); break; }
+        i++;
+      }
+    }
+    this.zerlegtes.set(k, erg);
+    return erg;
   }
 
   aehnlich(wort, stufe) {
@@ -254,7 +294,7 @@ export class Index {
     const passt = d => mitWort.every(m => m.has(d.id)) && (!person || (person === '-' ? !d.person : d.person === person)) && (!abs || (d.absender && falten(d.absender).includes(abs)))
       && (!mit.size || mit.has(typVon(d.name))) && (!ohne.size || !ohne.has(typVon(d.name)))
       && (!von || d.tag >= von) && (!bis || d.tag <= bis) && (!ordner || [d.ordner, gewohnt(d.ordner)].some(o => o === ordner || o.startsWith(ordner + '/')));
-    const teile = [], marken = [], aehnlich = [], unbekannt = [], verboten = new Set();
+    const teile = [], marken = [], weit = [], zerlegt = [], aehnlich = [], unbekannt = [], verboten = new Set();
     for (const [w, aus, fest] of zerlegen(anfrage)) {
       if (w.length > 1 || ganz || fest) {
         const f = this.wortfolge(w);
@@ -262,21 +302,25 @@ export class Index {
         if (w.length === 1 && !f.size) { unbekannt.push(w[0]); continue; }
         teile.push({ genau: [f], alle: [f] });
         marken.push(new Set(w));
+        weit.push([]);
         continue;
       }
       const g = this.genau(w[0]);
       if (aus) { for (const x of g) for (const nr of this.einzeln(x).keys()) verboten.add(nr); continue; }
       const a = this.aehnlich(w[0], stufe);
       aehnlich.push(...a);
-      if (!g.length && !a.length) { unbekannt.push(w[0]); continue; }
+      const z = this.zerlegt(w[0]);
+      if (!g.length && !a.length && !z.length) { unbekannt.push(w[0]); continue; }
+      zerlegt.push(...z.map(t => t[0][0] + ' + ' + t[1][0]));
       const gm = g.map(x => this.einzeln(x));
-      teile.push({ genau: gm, alle: [...gm, ...a.map(x => this.einzeln(x))] });
+      teile.push({ genau: gm, alle: [...gm, ...a.map(x => this.einzeln(x)), ...z.map(t => this.beisammen(t))] });
       marken.push(new Set([...g, ...a]));
+      weit.push(z.flat(2));
     }
-    const erg = { dokumente: [], bilder: [], fotos: [], zahl: { dokument: 0, bild: 0, foto: 0 }, archiv: { dokument: 0, bild: 0, foto: 0 }, aehnlich: [...new Set(aehnlich)], unbekannt, typen: [...mit, ...[...ohne].map(t => '-' + t)] };
+    const erg = { dokumente: [], bilder: [], fotos: [], zahl: { dokument: 0, bild: 0, foto: 0 }, archiv: { dokument: 0, bild: 0, foto: 0 }, aehnlich: [...zerlegt, ...new Set(aehnlich)], unbekannt, typen: [...mit, ...[...ohne].map(t => '-' + t)] };
     if (unbekannt.length) return erg;
 
-    let nummern;
+    let nummern, istGenau = () => true;
     if (teile.length) {
       const N = this.docs.length, rang = new Map(), erste = new Map();
       let gemeinsam = null;
@@ -295,6 +339,7 @@ export class Index {
         for (const nr of da) erste.set(nr, (erste.get(nr) || 0) + 1);
       }
       const vorn = nr => (erste.get(nr) === teile.length ? 0 : 1);
+      istGenau = nr => !vorn(nr);
       nummern = [...gemeinsam].filter(nr => !verboten.has(nr) && passt(this.docs[nr])).sort((a, b) => vorn(a) - vorn(b) || rang.get(b) - rang.get(a) || a - b);
     } else {
       nummern = this.docs.map((_, nr) => nr).filter(nr => !verboten.has(nr) && passt(this.docs[nr])).sort((a, b) => {
@@ -303,6 +348,8 @@ export class Index {
       });
     }
     const alle = new Set(marken.flatMap(m => [...m]));
+    // Für Treffer über zerlegte Wörter, sonst wäre bei allen auch „Stand“ markiert
+    const markenWeit = marken.map((m, i) => new Set([...m, ...weit[i]])), alleWeit = new Set(markenWeit.flatMap(m => [...m]));
     for (const nr of nummern) {
       const { text, synonyme, vorher, ...d } = this.docs[nr];
       if (archiv === 'nur' && !d.archiv) continue;
@@ -310,8 +357,8 @@ export class Index {
       erg.zahl[d.art]++;
       const liste = erg[{ bild: 'bilder', foto: 'fotos' }[d.art] || 'dokumente'];
       if (liste.length >= grenze) continue;
-      Object.assign(d, { stelle: '', seite: 0, marken: [], hatText: !!text.trim() }, alle.size && !this.nurName ? fundstelle(text, marken, alle) : {});
-      if (alle.size && !this.nurName && !d.stelle && d.art === 'dokument') d.stelle = ueberSchlagwort(d.zusammenfassung, d.schlagworte, synonyme, falten(d.name + ' ' + d.ordner), alle);
+      Object.assign(d, { stelle: '', seite: 0, marken: [], hatText: !!text.trim() }, alleWeit.size && !this.nurName ? fundstelle(text, ...(zerlegt.length && !istGenau(nr) ? [markenWeit, alleWeit] : [marken, alle])) : {});
+      if (alleWeit.size && !this.nurName && !d.stelle && d.art === 'dokument') d.stelle = ueberSchlagwort(d.zusammenfassung, d.schlagworte, synonyme, falten(d.name + ' ' + d.ordner), zerlegt.length && !istGenau(nr) ? alleWeit : alle);
       liste.push(d);
     }
     return erg;
